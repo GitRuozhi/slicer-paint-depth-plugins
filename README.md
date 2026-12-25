@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/icon.png" alt="Paint Depth Icon" width="128" />
+</p>
+
 # Slicer Paint Depth Plugins · 多色切片「涂色深度」全平台插件仓库
 
 A slicer-agnostic plugin repository bringing **Multi-Color Paint Depth (V6)** — local adaptive interior thickness, dynamic even wall-line floor, dual-curve Z-axis smoothing (32-layer cap), top/bottom penetration layer protection & inner-corner beveling, and explicit base filament override — to 3D printing slicers **without compiling custom slicer binaries**.
@@ -31,22 +35,29 @@ See [`docs/slicer-api-tracker.md`](docs/slicer-api-tracker.md) for detailed tech
 
 ## Quick Start (OrcaSlicer 2.5.4+) · 快速使用
 
-### Option A: Download Prebuilt Single-File Plugin (Recommended / 推荐直接下载)
+### Option A: Subscribe from Official Orca Cloud Plugin Hub (Easiest / 官方商店一键订阅)
 
-Download `paint_depth.py` directly from [GitHub Releases](https://github.com/GitRuozhi/slicer-paint-depth-plugins/releases) (zero external dependencies).
+👉 **[Paint Depth (Multi-Color) on Orca Cloud Plugin Hub](https://cloud.orcaslicer.com/app/plugins/plugin-hub/45c9ecf6-f3eb-41fb-9952-67cb531247f6)**
 
-### Option B: Build From Source / 从源码打包
+Open the link (or search `Paint Depth` inside OrcaSlicer's Plugin Hub) and click **Subscribe** — OrcaSlicer syncs and updates it automatically.
+
+### Option B: Download Prebuilt Single-File Plugin / 离线单文件直装
+
+Download `paint_depth.py` directly from [GitHub Releases](https://github.com/GitRuozhi/slicer-paint-depth-plugins/releases) (zero external dependencies) and install via **Plugins → Install local plugin**.
+
+### Option C: Build From Source / 从源码打包
 
 ```bash
 python tools/build_dist.py
 # Generated artifacts:
 #   dist/orcaslicer/paint_depth.py
+#   dist/orcaslicer/paint_depth_any.py
 #   dist/orcaslicer/orcaslicer-paint-depth-v1.0.0.zip
 ```
 
-### Install & Use in OrcaSlicer 2.5.4+ / 安装与使用
+### Enable & Use in OrcaSlicer 2.5.4+ / 启用步骤
 
-1. **Plugins（插件）→ Install local plugin（安装本地插件）** → select `paint_depth.py` and enable it.
+1. Enable **`Paint Depth (Multi-Color)`** in **Plugins（插件）**.
 2. Turn on **Advanced** mode（开启左侧 `工艺` 旁边的**高级**开关）, go to **Others（其他）→ Slicing Pipeline Plugin（切片流水线插件）**, and select **`Paint Depth`**.
 3. Click **Plugin Configuration（插件配置）** to configure:
    - Minimalist 4-option global panel (`Paint depth`, `Paint minimum wall lines`, `Smooth paint depth transition`, `Paint base filament` with live color swatches; dependent options auto-hide at `100%`).
