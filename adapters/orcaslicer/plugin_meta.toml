@@ -1,0 +1,8 @@
+[plugin]
+id = "paint_depth"
+name = "Paint Depth (Multi-Color)"
+description = "Limits side-surface paint depth with local adaptive thickness, minimum wall lines, dual-curve Z-smoothing (32-layer cap), and base filament override."
+author = "GitRuozhi"
+version = "1.0.0"
+requires_python = ">=3.12"
+min_slicer_version = "2.5.4"
