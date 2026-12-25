@@ -341,7 +341,15 @@ def _collect_orca_scene_data() -> dict[str, Any]:
     except Exception:
         pass
 
-    return {"objects": objects_out, "filaments": filaments_out}
+    language = ""
+    try:
+        info = orca.host.app_info()
+        if isinstance(info, dict):
+            language = str(info.get("language") or "")
+    except Exception:
+        pass
+
+    return {"objects": objects_out, "filaments": filaments_out, "language": language}
 
 
 class PaintDepthPipeline(orca.slicing.SlicingPipelineCapabilityBase):

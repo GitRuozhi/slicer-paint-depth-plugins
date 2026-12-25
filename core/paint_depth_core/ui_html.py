@@ -1,12 +1,15 @@
-"""Shared bilingual (ZH/EN) HTML configuration panel generator.
+"""Minimalist native-style HTML configuration panel generator.
 
-Follows OrcaSlicer's WebViewHostDialog theme contract:
-  - Injected variables: --orca-bg, --orca-fg, --orca-muted, --orca-border,
-    --orca-accent, --orca-accent-fg, --orca-font
-  - Authoritative theme attribute: :root[data-orca-theme="light" | "dark"]
+Matches the clean 4-option design of the native C++ Paint Depth panel:
+  1. Paint depth (%)
+  2. Paint minimum wall lines (even >= 2)
+  3. Smooth paint depth transition
+  4. Paint base filament (color-swatch dropdown)
 
-Supports both global settings and an interactive per-object override table
-populated dynamically from the active slicer scene (`plate_objects` + `filaments`).
+Per-object overrides are accessed through a single compact Scope selector at the
+top (Global vs any object on the current plate), keeping the form clean and
+uncluttered with zero tables. Auto-matches host language (ZH / EN) and OrcaSlicer
+light/dark themes (`--orca-*` + `:root[data-orca-theme]`).
 """
 
 from __future__ import annotations
@@ -24,21 +27,18 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
   :root {
     --bg: var(--orca-bg, #ffffff);
     --fg: var(--orca-fg, #1f2328);
-    --muted: var(--orca-muted, #57606a);
+    --muted: var(--orca-muted, #656d76);
     --accent: var(--orca-accent, #009688);
     --accent-fg: var(--orca-accent-fg, #ffffff);
     --font: var(--orca-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 
-    /* Light-mode surface tokens (overridden in [data-orca-theme="dark"]) */
-    --surface: #f4f6f8;
-    --surface-hover: #e8edf2;
-    --card-bg: #fafbfc;
+    --card: #f8f9fb;
     --input-bg: #ffffff;
-    --border-ui: #d0d7de;
-    --border-soft: #e2e8ef;
-    --badge-bg: rgba(0, 150, 136, 0.12);
-    --badge-fg: #00796b;
-    --row-active-bg: rgba(0, 150, 136, 0.06);
+    --hover: #eef2f5;
+    --border-ui: #d4dce3;
+    --divider: #e6ebf0;
+    --pill-bg: rgba(0, 150, 136, 0.10);
+    --pill-fg: #00796b;
   }
 
   :root[data-orca-theme="dark"] {
@@ -48,22 +48,20 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     --accent: var(--orca-accent, #00a896);
     --accent-fg: var(--orca-accent-fg, #ffffff);
 
-    --surface: #2d333b;
-    --surface-hover: #373e47;
-    --card-bg: #262b32;
-    --input-bg: #1c2128;
+    --card: #282d34;
+    --input-bg: #1d2128;
+    --hover: #323842;
     --border-ui: #444c56;
-    --border-soft: #363d47;
-    --badge-bg: rgba(0, 168, 150, 0.18);
-    --badge-fg: #5eead4;
-    --row-active-bg: rgba(0, 168, 150, 0.10);
+    --divider: #333a44;
+    --pill-bg: rgba(0, 168, 150, 0.18);
+    --pill-fg: #5eead4;
   }
 
   * { box-sizing: border-box; }
 
   body {
     margin: 0;
-    padding: 14px 16px 18px;
+    padding: 16px 20px 18px;
     font-family: var(--font);
     font-size: 13px;
     color: var(--fg);
@@ -71,291 +69,344 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     line-height: 1.45;
   }
 
-  h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: var(--fg); }
-  .sub { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+  .wrap { max-width: 560px; }
 
-  .section-title {
-    margin: 14px 0 6px;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--fg);
+  /* Top Scope Bar */
+  .scope-bar {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
-  .chip {
-    padding: 5px 11px;
-    border-radius: 14px;
-    cursor: pointer;
-    font-size: 12px;
-    font-weight: 500;
-    border: 1px solid var(--border-ui);
-    background: var(--surface);
-    color: var(--fg);
-    transition: background 0.12s, border-color 0.12s;
-  }
-  .chip:hover { background: var(--surface-hover); border-color: var(--accent); }
-  .chip.active { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-
-  .row {
-    display: grid;
-    grid-template-columns: 185px 1fr 78px;
     align-items: center;
     gap: 10px;
-    margin-bottom: 10px;
+    padding: 9px 12px;
+    margin-bottom: 16px;
+    border-radius: 8px;
+    background: var(--card);
+    border: 1px solid var(--divider);
   }
-  .row label { font-weight: 500; color: var(--fg); }
-  .row-base {
-    display: grid;
-    grid-template-columns: 185px 1fr;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 10px;
-  }
-  .row-base label { font-weight: 500; color: var(--fg); }
-  .hint {
-    grid-column: 1 / -1;
-    margin: -6px 0 4px;
-    font-size: 11.5px;
-    color: var(--muted);
-    line-height: 1.38;
-  }
-
-  input[type="number"], select, textarea {
-    background: var(--input-bg);
-    color: var(--fg);
-    border: 1px solid var(--border-ui);
-    border-radius: 5px;
-    padding: 4px 7px;
+  .scope-bar label {
     font-size: 12.5px;
-    font-family: inherit;
-  }
-  input[type="number"]:focus, select:focus, textarea:focus {
-    outline: none;
-    border-color: var(--accent);
-  }
-  input[type="range"] {
-    padding: 0;
-    margin: 0;
-    border: none;
-    background: transparent;
-    accent-color: var(--accent);
-  }
-  input[type="checkbox"] {
-    accent-color: var(--accent);
-    width: 15px;
-    height: 15px;
-    margin: 0;
-    cursor: pointer;
-  }
-  textarea {
-    width: 100%;
-    min-height: 62px;
-    font-family: Consolas, "Courier New", monospace;
-    font-size: 11.5px;
-    resize: vertical;
-  }
-
-  .check-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 8px 0 12px;
-  }
-  .check-row label { cursor: pointer; font-weight: 500; color: var(--fg); }
-
-  .base-picker {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .base-picker select { flex: 1; max-width: 260px; }
-  .swatch {
-    display: inline-block;
-    width: 13px;
-    height: 13px;
-    border-radius: 50%;
-    border: 1px solid var(--border-ui);
-    flex-shrink: 0;
-    background: transparent;
-  }
-  .swatch.follow {
-    background: linear-gradient(135deg, #d0d7de 50%, transparent 50%);
-  }
-
-  /* Per-object table */
-  .obj-card {
-    border: 1px solid var(--border-ui);
-    border-radius: 6px;
-    background: var(--card-bg);
-    overflow: hidden;
-    margin-bottom: 10px;
-  }
-  .obj-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 12px;
-  }
-  .obj-table th {
-    text-align: left;
-    padding: 6px 8px;
     font-weight: 600;
-    font-size: 11.5px;
     color: var(--muted);
-    background: var(--surface);
-    border-bottom: 1px solid var(--border-soft);
     white-space: nowrap;
   }
-  .obj-table td {
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--border-soft);
-    vertical-align: middle;
+  .scope-bar select { flex: 1; min-width: 0; }
+  .scope-count {
+    font-size: 11.5px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: var(--pill-bg);
+    color: var(--pill-fg);
+    white-space: nowrap;
+    display: none;
   }
-  .obj-table tr:last-child td { border-bottom: none; }
-  .obj-table tr.override-on { background: var(--row-active-bg); }
-  .obj-table tr.override-off td.ctrl { opacity: 0.45; }
 
-  .obj-name-cell {
+  /* Per-object enable bar (shown only when a specific object is selected) */
+  .obj-toggle {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    margin: -6px 0 14px;
+    border-radius: 6px;
+    border: 1px dashed var(--border-ui);
+    background: var(--card);
+    font-size: 12.5px;
+  }
+  .obj-toggle label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  .obj-meta {
     display: flex;
     align-items: center;
     gap: 6px;
-    max-width: 210px;
+    font-size: 11.5px;
+    color: var(--muted);
   }
-  .obj-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+
+  /* Minimalist 4-option form */
+  .form-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    transition: opacity 0.15s;
+  }
+  .form-card.dimmed { opacity: 0.45; pointer-events: none; }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .field-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .field-label {
     font-weight: 500;
     color: var(--fg);
   }
-  .badge {
-    font-size: 10.5px;
-    padding: 1px 5px;
-    border-radius: 9px;
-    background: var(--badge-bg);
-    color: var(--badge-fg);
-    white-space: nowrap;
-    flex-shrink: 0;
+  .quick-links {
+    display: flex;
+    align-items: center;
+    gap: 4px;
   }
-  .obj-table input[type="number"] { width: 58px; padding: 3px 5px; font-size: 12px; }
-  .obj-table select { padding: 3px 5px; font-size: 12px; max-width: 125px; }
-  .empty-objs {
-    padding: 10px 12px;
-    font-size: 12px;
+  .qlink {
+    border: none;
+    background: transparent;
     color: var(--muted);
-  }
-
-  details.adv {
-    margin-top: 8px;
-    border: 1px solid var(--border-soft);
-    border-radius: 5px;
-    padding: 6px 10px;
-    background: var(--card-bg);
-  }
-  details.adv summary {
+    font-size: 11.5px;
+    padding: 2px 7px;
+    border-radius: 10px;
     cursor: pointer;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--muted);
-    user-select: none;
+    font-family: inherit;
+    transition: background 0.12s, color 0.12s;
   }
-  details.adv[open] summary { margin-bottom: 6px; color: var(--fg); }
+  .qlink:hover { background: var(--hover); color: var(--fg); }
+  .qlink.active { background: var(--pill-bg); color: var(--pill-fg); font-weight: 600; }
 
-  .actions {
+  .slider-row {
+    display: grid;
+    grid-template-columns: 1fr 78px;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .inline-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    min-height: 30px;
+  }
+  .inline-row .ctrl {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-top: 14px;
-    padding-top: 10px;
-    border-top: 1px solid var(--border-soft);
+  }
+
+  .hint {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: -2px;
+  }
+
+  /* Dependent options container (collapses cleanly at 100%) */
+  .deps {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--divider);
+  }
+  .deps.hidden { display: none; }
+
+  /* Controls */
+  input[type="number"], select {
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-ui);
+    background: var(--input-bg);
+    color: var(--fg);
+    font-size: 12.5px;
+    font-family: inherit;
+    transition: border-color 0.12s;
+  }
+  input[type="number"]:focus, select:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .num-unit {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .num-unit input[type="number"] { width: 66px; text-align: right; }
+  .unit { font-size: 12px; color: var(--muted); }
+
+  input[type="range"] {
+    width: 100%;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  /* Native-style toggle switch */
+  .switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+  }
+  .switch input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+  .switch-track {
+    width: 34px;
+    height: 19px;
+    border-radius: 10px;
+    background: var(--border-ui);
+    position: relative;
+    transition: background 0.15s;
+  }
+  .switch-track::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    transition: transform 0.15s;
+  }
+  .switch input:checked + .switch-track { background: var(--accent); }
+  .switch input:checked + .switch-track::after { transform: translateX(15px); }
+
+  .swatch {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 1px solid var(--border-ui);
+    flex-shrink: 0;
+  }
+  .swatch.follow {
+    background: linear-gradient(135deg, #c8d1da 50%, transparent 50%);
+  }
+
+  #s-base { min-width: 190px; max-width: 240px; }
+
+  /* Footer */
+  .footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 18px;
+    padding-top: 12px;
+    border-top: 1px solid var(--divider);
   }
   button.primary {
+    height: 31px;
+    padding: 0 16px;
+    border-radius: 6px;
+    border: none;
     background: var(--accent);
     color: var(--accent-fg);
-    border: none;
-    border-radius: 5px;
-    padding: 6px 16px;
-    font-weight: 600;
     font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
     cursor: pointer;
   }
   button.primary:hover { filter: brightness(1.06); }
   button.secondary {
-    background: var(--surface);
-    color: var(--fg);
+    height: 31px;
+    padding: 0 12px;
+    border-radius: 6px;
     border: 1px solid var(--border-ui);
-    border-radius: 5px;
-    padding: 6px 12px;
+    background: transparent;
+    color: var(--fg);
     font-size: 12.5px;
+    font-family: inherit;
     cursor: pointer;
   }
-  button.secondary:hover { background: var(--surface-hover); }
-  button:disabled, input:disabled, select:disabled, textarea:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
+  button.secondary:hover { background: var(--hover); }
+  button:disabled, input:disabled, select:disabled { opacity: 0.5; cursor: not-allowed; }
+  #status {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--pill-fg);
+    font-weight: 500;
   }
-  #status { margin-left: auto; font-size: 12px; color: var(--badge-fg); font-weight: 500; }
 </style>
 </head>
 <body>
-  <h3>Paint Depth · 多色涂色深度</h3>
-  <p class="sub">
-    限制侧面涂色深入模型内部的径向深度，解决透明/半透明件渗色并节省涂色耗材。<br/>
-    Limits side paint penetration with local adaptive thickness, dual-curve Z-smoothing (32-layer cap), and base filament override.
-  </p>
-
-  <div class="presets">
-    <button type="button" class="chip" data-depth="15" data-walls="2" data-smooth="1">推荐通用 15% / Standard 15%</button>
-    <button type="button" class="chip" data-depth="0" data-walls="2" data-smooth="1">透明防渗色 0% / Translucent 0%</button>
-    <button type="button" class="chip" data-depth="100" data-walls="2" data-smooth="1">关闭 100% / Disabled 100%</button>
+<div class="wrap">
+  <div class="scope-bar">
+    <label for="s-scope" id="lbl-scope"></label>
+    <select id="s-scope"></select>
+    <span class="scope-count" id="scope-count"></span>
   </div>
 
-  <div class="row">
-    <label for="n-depth">全局涂色深度 / Depth (%)</label>
-    <input id="r-depth" type="range" min="0" max="100" step="1" />
-    <input id="n-depth" type="number" min="0" max="100" step="1" />
-    <div class="hint">100% = 原样关闭；常规推荐 &le;15%；半透明/透明耗材推荐直接设 0%。</div>
+  <div class="obj-toggle" id="obj-toggle">
+    <label>
+      <input type="checkbox" id="c-obj-override" />
+      <span id="lbl-obj-override"></span>
+    </label>
+    <span class="obj-meta" id="obj-meta"></span>
   </div>
 
-  <div class="row">
-    <label for="n-walls">最小墙壁层数 / Min wall lines</label>
-    <input id="r-walls" type="range" min="2" max="20" step="2" />
-    <input id="n-walls" type="number" min="2" max="100" step="2" />
-    <div class="hint">正偶数 &ge;2（2 = 1 圈闭合墙，4 = 2 圈闭合墙），自动随喷嘴/壁线宽换算。</div>
-  </div>
-
-  <div class="check-row">
-    <input id="c-smooth" type="checkbox" />
-    <label for="c-smooth">涂色平滑层间过渡 / Smooth paint depth transition（32 层封顶双曲线平滑）</label>
-  </div>
-
-  <div class="row-base">
-    <label for="s-base">全局指定基色 / Base filament</label>
-    <div class="base-picker">
-      <span id="base-swatch" class="swatch follow"></span>
-      <select id="s-base"></select>
+  <div class="form-card" id="form-card">
+    <div class="field">
+      <div class="field-head">
+        <span class="field-label" id="lbl-depth"></span>
+        <div class="quick-links">
+          <button type="button" class="qlink" data-depth="15" id="q-15"></button>
+          <button type="button" class="qlink" data-depth="0" id="q-0"></button>
+          <button type="button" class="qlink" data-depth="100" id="q-100"></button>
+        </div>
+      </div>
+      <div class="slider-row">
+        <input id="r-depth" type="range" min="0" max="100" step="1" />
+        <div class="num-unit">
+          <input id="n-depth" type="number" min="0" max="100" step="1" />
+          <span class="unit">%</span>
+        </div>
+      </div>
+      <div class="hint" id="hint-depth"></div>
     </div>
-    <div class="hint">0 = 跟随对象默认耗材；指定第 k 号耗材作内芯（需该耗材已在对象上出现过，可拯救默认黑+表面涂肤色模型）。</div>
+
+    <div class="deps" id="deps">
+      <div class="inline-row">
+        <div>
+          <div class="field-label" id="lbl-walls"></div>
+          <div class="hint" id="hint-walls" style="margin-top:2px;"></div>
+        </div>
+        <div class="num-unit">
+          <input id="n-walls" type="number" min="2" max="100" step="2" />
+          <span class="unit" id="unit-walls"></span>
+        </div>
+      </div>
+
+      <div class="inline-row">
+        <div>
+          <div class="field-label" id="lbl-smooth"></div>
+          <div class="hint" id="hint-smooth" style="margin-top:2px;"></div>
+        </div>
+        <label class="switch">
+          <input id="c-smooth" type="checkbox" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+
+      <div class="inline-row">
+        <div>
+          <div class="field-label" id="lbl-base"></div>
+          <div class="hint" id="hint-base" style="margin-top:2px;"></div>
+        </div>
+        <div class="ctrl">
+          <span id="base-swatch" class="swatch follow"></span>
+          <select id="s-base"></select>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <div class="section-title">
-    <span>按对象分别指定 / Per-Object Settings</span>
-    <span style="font-weight:400; font-size:11.5px; color:var(--muted);">勾选「单独」后可为每个对象单独设深度与基色</span>
-  </div>
-  <div id="obj-container" class="obj-card"></div>
-
-  <details class="adv" id="adv-details">
-    <summary>高级规则文本 / Advanced override rules（支持通配符如 Head_*: depth=0）</summary>
-    <textarea id="t-overrides" placeholder="每行一条，例如 / One per line, e.g.:&#10;Head_100pct: depth=100&#10;Body_0pct: depth=0, walls=2, smooth=1, base=2"></textarea>
-  </details>
-
-  <div class="actions">
-    <button type="button" id="save" class="primary">保存 / Save</button>
-    <button type="button" id="restore" class="secondary">恢复默认 / Restore defaults</button>
+  <div class="footer">
+    <button type="button" id="save" class="primary"></button>
+    <button type="button" id="restore" class="secondary"></button>
     <span id="status"></span>
   </div>
+</div>
 
 <script>
 (function () {
@@ -364,31 +415,113 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
   var host = window.__HOST_BRIDGE__ || null;
   var context = (host && host.getContext) ? host.getContext() : {};
 
-  var plateObjects = Array.isArray(SCENE.objects) ? SCENE.objects : [];
-  var filaments = Array.isArray(SCENE.filaments) ? SCENE.filaments : [];
-  var slotCount = Math.max(filaments.length, 8);
-  var filamentBySlot = {};
-  filaments.forEach(function (f) { filamentBySlot[Number(f.slot)] = f; });
+  var langRaw = String(SCENE.language || navigator.language || "en").toLowerCase();
+  var isZh = langRaw.indexOf("zh") === 0;
+
+  var T = isZh ? {
+    scope: "作用对象",
+    globalScope: "全局（所有对象）",
+    overrideBadge: function (n) { return "已单独设置 " + n + " 个"; },
+    objOverride: "为此对象单独设置参数",
+    paintedTag: "已涂色",
+    defaultSlot: function (s) { return "默认 #" + s; },
+    depth: "涂色深度",
+    q15: "15% 推荐",
+    q0: "0% 透明",
+    q100: "100% 关闭",
+    hintDepth: "100% 保持原样；常规推荐 ≤15%，透明/半透明件直接设 0%。",
+    walls: "涂色最小墙壁层数",
+    hintWalls: "正偶数 ≥2（2 = 1 圈闭合墙），自动随壁线宽换算。",
+    unitWalls: "线",
+    smooth: "涂色平滑层间过渡",
+    hintSmooth: "沿 Z 轴双曲线平滑收口（32 层封顶），消除硬色阶。",
+    base: "涂色基色",
+    hintBase: "拯救默认深色+表面涂浅色模型（需该耗材已在对象上出现）。",
+    followObj: "跟随对象",
+    slotLabel: function (s, lbl) { return "#" + s + " " + (lbl || ("耗材 " + s)); },
+    save: "保存",
+    restore: "恢复默认",
+    useGlobal: "使用全局设置",
+    saved: "已保存 ✓"
+  } : {
+    scope: "Target",
+    globalScope: "Global (all objects)",
+    overrideBadge: function (n) { return n + " custom"; },
+    objOverride: "Custom settings for this object",
+    paintedTag: "Painted",
+    defaultSlot: function (s) { return "Default #" + s; },
+    depth: "Paint depth",
+    q15: "15% Rec.",
+    q0: "0% Clear",
+    q100: "100% Off",
+    hintDepth: "100% disables cutting; ≤15% recommended, 0% for translucent prints.",
+    walls: "Paint minimum wall lines",
+    hintWalls: "Even integer ≥2 (2 = 1 closed loop), scales with wall line width.",
+    unitWalls: "lines",
+    smooth: "Smooth paint depth transition",
+    hintSmooth: "Dual-curve Z-axis smoothing (32-layer cap) without harsh steps.",
+    base: "Paint base filament",
+    hintBase: "Override interior core slot (must already exist on the object).",
+    followObj: "Follow object",
+    slotLabel: function (s, lbl) { return "#" + s + " " + (lbl || ("Slot " + s)); },
+    save: "Save",
+    restore: "Restore defaults",
+    useGlobal: "Use global",
+    saved: "Saved ✓"
+  };
 
   function el(id) { return document.getElementById(id); }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   function evenWalls(v) { v = clamp(Math.round(v), 2, 100); return (v % 2) ? v + 1 : v; }
 
-  function populateBaseSelect(sel, selectedVal, maxSlots) {
+  // Apply static i18n labels
+  el("lbl-scope").textContent = T.scope;
+  el("lbl-obj-override").textContent = T.objOverride;
+  el("lbl-depth").textContent = T.depth;
+  el("q-15").textContent = T.q15;
+  el("q-0").textContent = T.q0;
+  el("q-100").textContent = T.q100;
+  el("hint-depth").textContent = T.hintDepth;
+  el("lbl-walls").textContent = T.walls;
+  el("hint-walls").textContent = T.hintWalls;
+  el("unit-walls").textContent = T.unitWalls;
+  el("lbl-smooth").textContent = T.smooth;
+  el("hint-smooth").textContent = T.hintSmooth;
+  el("lbl-base").textContent = T.base;
+  el("hint-base").textContent = T.hintBase;
+  el("save").textContent = T.save;
+
+  var plateObjects = Array.isArray(SCENE.objects) ? SCENE.objects : [];
+  var filaments = Array.isArray(SCENE.filaments) ? SCENE.filaments : [];
+  var slotCount = Math.max(filaments.length, 4);
+  var filamentBySlot = {};
+  filaments.forEach(function (f) { filamentBySlot[Number(f.slot)] = f; });
+
+  // Live in-memory draft state (global + per-object map + extra wildcard lines)
+  var state = {
+    global: { depth_percent: 15, min_walls: 2, smooth_transition: true, base_filament: 0 },
+    overrides: {},      // key (lowercase obj name) -> { name, depth_percent, min_walls, smooth_transition, base_filament }
+    extraLines: [],     // preserved comments / wildcards / objects from other plates
+    scope: "__global__" // "__global__" or lowercase object key
+  };
+
+  function populateBaseSelect(selectedVal) {
+    var sel = el("s-base");
     sel.innerHTML = "";
     var o0 = document.createElement("option");
     o0.value = "0";
-    o0.textContent = "跟随对象 / Follow object";
+    o0.textContent = T.followObj;
     sel.appendChild(o0);
-    var n = Math.max(maxSlots || slotCount, Number(selectedVal) || 0);
+    var n = Math.max(slotCount, Number(selectedVal) || 0);
     for (var s = 1; s <= n; s++) {
       var info = filamentBySlot[s];
       var opt = document.createElement("option");
       opt.value = String(s);
-      opt.textContent = info && info.label ? ("#" + s + " " + info.label) : ("耗材 #" + s + " / Slot " + s);
+      opt.textContent = T.slotLabel(s, info && info.label);
       sel.appendChild(opt);
     }
     sel.value = String(clamp(Math.round(Number(selectedVal) || 0), 0, 64));
+    updateSwatch(el("base-swatch"), sel.value);
   }
 
   function updateSwatch(swEl, slot) {
@@ -403,11 +536,11 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     swEl.style.background = (info && info.color) ? info.color : "var(--accent)";
   }
 
-  function parseOverrideLines(raw) {
-    var map = {};
+  function parseOverridesText(raw) {
+    var overrides = {};
     var extraLines = [];
-    var plateSet = {};
-    plateObjects.forEach(function (o) { plateSet[o.name.trim().toLowerCase()] = o.name; });
+    var plateByKey = {};
+    plateObjects.forEach(function (o) { plateByKey[o.name.trim().toLowerCase()] = o; });
 
     (raw || "").split(/\r?\n/).forEach(function (origLine) {
       var line = origLine.trim();
@@ -420,11 +553,17 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
       var pat = line.slice(0, idx).trim();
       var spec = line.slice(idx + 1).trim();
       var key = pat.toLowerCase();
-      if (!plateSet[key]) {
+      if (!plateByKey[key]) {
         extraLines.push(origLine);
         return;
       }
-      var entry = {};
+      var entry = {
+        name: plateByKey[key].name,
+        depth_percent: state.global.depth_percent,
+        min_walls: state.global.min_walls,
+        smooth_transition: state.global.smooth_transition,
+        base_filament: state.global.base_filament
+      };
       spec.split(/[,;\s]+/).forEach(function (tok) {
         var eq = tok.indexOf("=");
         if (eq === -1) return;
@@ -443,258 +582,228 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
           if (!isNaN(b)) entry.base_filament = clamp(b, 0, 64);
         }
       });
-      map[key] = entry;
+      overrides[key] = entry;
     });
-    return { map: map, extraLines: extraLines };
+    return { overrides: overrides, extraLines: extraLines };
   }
 
-  var rowRefs = [];
-  var preservedExtraLines = [];
-
-  function syncTextFromRows() {
-    var lines = preservedExtraLines.slice();
-    rowRefs.forEach(function (r) {
-      if (!r.chk.checked) return;
-      var d = clamp(Number(r.depth.value) || 0, 0, 100);
-      var w = evenWalls(Number(r.walls.value) || 2);
-      var sm = r.smooth.checked ? 1 : 0;
-      var b = clamp(Math.round(Number(r.base.value) || 0), 0, 64);
-      lines.push(r.name + ": depth=" + d + ", walls=" + w + ", smooth=" + sm + ", base=" + b);
+  function serializeOverrides() {
+    var lines = state.extraLines.slice();
+    plateObjects.forEach(function (o) {
+      var key = o.name.trim().toLowerCase();
+      var ov = state.overrides[key];
+      if (!ov) return;
+      lines.push(
+        o.name + ": depth=" + clamp(Number(ov.depth_percent) || 0, 0, 100) +
+        ", walls=" + evenWalls(Number(ov.min_walls) || 2) +
+        ", smooth=" + (ov.smooth_transition ? 1 : 0) +
+        ", base=" + clamp(Math.round(Number(ov.base_filament) || 0), 0, 64)
+      );
     });
-    el("t-overrides").value = lines.join("\n");
+    return lines.join("\n");
   }
 
-  function renderObjectTable(globalCfg, overrideText, readOnly) {
-    var container = el("obj-container");
-    container.innerHTML = "";
-    rowRefs = [];
+  function renderScopeOptions() {
+    var sel = el("s-scope");
+    var prev = state.scope;
+    sel.innerHTML = "";
 
-    if (!plateObjects.length) {
-      var empty = document.createElement("div");
-      empty.className = "empty-objs";
-      empty.textContent = "当前未检测到模型对象（加载 .3mf / .stl 后重新打开插件配置，即可按对象逐个可视化设置）。 / No objects on current plate yet.";
-      container.appendChild(empty);
-      preservedExtraLines = (overrideText || "").split(/\r?\n/).filter(function (l) { return l.trim().length > 0; });
-      return;
+    var optG = document.createElement("option");
+    optG.value = "__global__";
+    optG.textContent = T.globalScope;
+    sel.appendChild(optG);
+
+    var customCount = 0;
+    plateObjects.forEach(function (o) {
+      var key = o.name.trim().toLowerCase();
+      var hasOv = !!state.overrides[key];
+      if (hasOv) customCount++;
+      var opt = document.createElement("option");
+      opt.value = key;
+      var prefix = hasOv ? "● " : "";
+      var suffix = o.painted ? (" [" + T.paintedTag + "]") : "";
+      opt.textContent = prefix + o.name + suffix;
+      sel.appendChild(opt);
+    });
+
+    if (prev !== "__global__" && !plateObjects.some(function (o) { return o.name.trim().toLowerCase() === prev; })) {
+      state.scope = "__global__";
+    }
+    sel.value = state.scope;
+
+    var badge = el("scope-count");
+    if (customCount > 0) {
+      badge.textContent = T.overrideBadge(customCount);
+      badge.style.display = "inline-block";
+    } else {
+      badge.style.display = "none";
+    }
+  }
+
+  function activeTargetObj() {
+    if (state.scope === "__global__") return null;
+    for (var i = 0; i < plateObjects.length; i++) {
+      if (plateObjects[i].name.trim().toLowerCase() === state.scope) return plateObjects[i];
+    }
+    return null;
+  }
+
+  function renderFormForScope() {
+    var ro = !!context.readOnly;
+    var obj = activeTargetObj();
+    var ovToggle = el("obj-toggle");
+    var card = el("form-card");
+    var cur;
+
+    if (!obj) {
+      ovToggle.style.display = "none";
+      card.classList.remove("dimmed");
+      cur = state.global;
+    } else {
+      ovToggle.style.display = "flex";
+      var hasOv = !!state.overrides[state.scope];
+      el("c-obj-override").checked = hasOv;
+      el("c-obj-override").disabled = ro;
+      var meta = el("obj-meta");
+      meta.innerHTML = "";
+      var sw = document.createElement("span");
+      updateSwatch(sw, obj.extruder || 1);
+      meta.appendChild(sw);
+      var txt = document.createElement("span");
+      txt.textContent = T.defaultSlot(obj.extruder || 1) + (obj.painted ? (" · " + T.paintedTag) : "");
+      meta.appendChild(txt);
+
+      card.classList.toggle("dimmed", !hasOv);
+      cur = hasOv ? state.overrides[state.scope] : state.global;
     }
 
-    var parsed = parseOverrideLines(overrideText);
-    preservedExtraLines = parsed.extraLines;
+    var d = clamp(Number(cur.depth_percent), 0, 100);
+    var w = evenWalls(Number(cur.min_walls));
+    var b = clamp(Math.round(Number(cur.base_filament)), 0, 64);
 
-    var tbl = document.createElement("table");
-    tbl.className = "obj-table";
-    tbl.innerHTML =
-      "<thead><tr>" +
-      "<th style='width:42px;'>单独</th>" +
-      "<th>对象名称 / Object</th>" +
-      "<th style='width:68px;'>深度 %</th>" +
-      "<th style='width:64px;'>墙线</th>" +
-      "<th style='width:46px; text-align:center;'>平滑</th>" +
-      "<th style='width:146px;'>指定基色</th>" +
-      "</tr></thead>";
-    var tbody = document.createElement("tbody");
+    el("r-depth").value = d;
+    el("n-depth").value = d;
+    el("n-walls").value = w;
+    el("c-smooth").checked = !!cur.smooth_transition;
+    populateBaseSelect(b);
 
-    plateObjects.forEach(function (obj) {
-      var key = obj.name.trim().toLowerCase();
-      var ov = parsed.map[key] || null;
-      var enabled = !!ov;
-
-      var tr = document.createElement("tr");
-      tr.className = enabled ? "override-on" : "override-off";
-
-      // Checkbox cell
-      var tdChk = document.createElement("td");
-      var chk = document.createElement("input");
-      chk.type = "checkbox";
-      chk.checked = enabled;
-      chk.disabled = readOnly;
-      tdChk.appendChild(chk);
-      tr.appendChild(tdChk);
-
-      // Name + default extruder swatch + painted badge
-      var tdName = document.createElement("td");
-      var wrap = document.createElement("div");
-      wrap.className = "obj-name-cell";
-      var objSw = document.createElement("span");
-      updateSwatch(objSw, obj.extruder || 1);
-      objSw.title = "默认耗材槽 #" + (obj.extruder || 1);
-      wrap.appendChild(objSw);
-
-      var nameSpan = document.createElement("span");
-      nameSpan.className = "obj-name";
-      nameSpan.textContent = obj.name;
-      nameSpan.title = obj.name;
-      wrap.appendChild(nameSpan);
-
-      if (obj.painted) {
-        var badge = document.createElement("span");
-        badge.className = "badge";
-        badge.textContent = "涂色";
-        wrap.appendChild(badge);
-      }
-      tdName.appendChild(wrap);
-      tr.appendChild(tdName);
-
-      // Depth input
-      var tdDepth = document.createElement("td");
-      tdDepth.className = "ctrl";
-      var inpDepth = document.createElement("input");
-      inpDepth.type = "number";
-      inpDepth.min = "0";
-      inpDepth.max = "100";
-      inpDepth.step = "1";
-      inpDepth.value = String(ov && ov.depth_percent !== undefined ? ov.depth_percent : globalCfg.depth_percent);
-      tdDepth.appendChild(inpDepth);
-      tr.appendChild(tdDepth);
-
-      // Min walls input
-      var tdWalls = document.createElement("td");
-      tdWalls.className = "ctrl";
-      var inpWalls = document.createElement("input");
-      inpWalls.type = "number";
-      inpWalls.min = "2";
-      inpWalls.max = "100";
-      inpWalls.step = "2";
-      inpWalls.value = String(ov && ov.min_walls !== undefined ? ov.min_walls : globalCfg.min_walls);
-      tdWalls.appendChild(inpWalls);
-      tr.appendChild(tdWalls);
-
-      // Smooth checkbox
-      var tdSm = document.createElement("td");
-      tdSm.className = "ctrl";
-      tdSm.style.textAlign = "center";
-      var inpSm = document.createElement("input");
-      inpSm.type = "checkbox";
-      inpSm.checked = (ov && ov.smooth_transition !== undefined) ? !!ov.smooth_transition : !!globalCfg.smooth_transition;
-      tdSm.appendChild(inpSm);
-      tr.appendChild(tdSm);
-
-      // Base filament select + swatch
-      var tdBase = document.createElement("td");
-      tdBase.className = "ctrl";
-      var baseWrap = document.createElement("div");
-      baseWrap.style.display = "flex";
-      baseWrap.style.alignItems = "center";
-      baseWrap.style.gap = "5px";
-      var rowSw = document.createElement("span");
-      var selBase = document.createElement("select");
-      var bVal = (ov && ov.base_filament !== undefined) ? ov.base_filament : globalCfg.base_filament;
-      populateBaseSelect(selBase, bVal, slotCount);
-      updateSwatch(rowSw, bVal);
-      baseWrap.appendChild(rowSw);
-      baseWrap.appendChild(selBase);
-      tdBase.appendChild(baseWrap);
-      tr.appendChild(tdBase);
-
-      function applyRowState() {
-        var on = chk.checked && !readOnly;
-        tr.className = chk.checked ? "override-on" : "override-off";
-        inpDepth.disabled = !on;
-        inpWalls.disabled = !on;
-        inpSm.disabled = !on;
-        selBase.disabled = !on;
-      }
-      applyRowState();
-
-      chk.addEventListener("change", function () { applyRowState(); syncTextFromRows(); });
-      inpDepth.addEventListener("input", syncTextFromRows);
-      inpWalls.addEventListener("change", function () {
-        this.value = String(evenWalls(Number(this.value) || 2));
-        syncTextFromRows();
-      });
-      inpSm.addEventListener("change", syncTextFromRows);
-      selBase.addEventListener("change", function () {
-        updateSwatch(rowSw, this.value);
-        syncTextFromRows();
-      });
-
-      tbody.appendChild(tr);
-      rowRefs.push({ name: obj.name, chk: chk, depth: inpDepth, walls: inpWalls, smooth: inpSm, base: selBase });
+    // Hide 3 dependent options cleanly at 100%, matching native slicer UX
+    el("deps").classList.toggle("hidden", d >= 100);
+    document.querySelectorAll(".qlink").forEach(function (btn) {
+      btn.classList.toggle("active", Number(btn.dataset.depth) === d);
     });
 
-    tbl.appendChild(tbody);
-    container.appendChild(tbl);
+    ["r-depth", "n-depth", "n-walls", "c-smooth", "s-base", "save"].forEach(function (id) {
+      el(id).disabled = ro;
+    });
   }
 
-  function updateChipActive(d) {
-    document.querySelectorAll(".chip").forEach(function (btn) {
-      btn.classList.toggle("active", Number(btn.dataset.depth) === Number(d));
+  function commitControlChange() {
+    var d = clamp(Number(el("n-depth").value) || 0, 0, 100);
+    var w = evenWalls(Number(el("n-walls").value) || 2);
+    var sm = !!el("c-smooth").checked;
+    var b = clamp(Math.round(Number(el("s-base").value) || 0), 0, 64);
+
+    var target = (state.scope === "__global__") ? state.global : state.overrides[state.scope];
+    if (target) {
+      target.depth_percent = d;
+      target.min_walls = w;
+      target.smooth_transition = sm;
+      target.base_filament = b;
+    }
+    el("deps").classList.toggle("hidden", d >= 100);
+    document.querySelectorAll(".qlink").forEach(function (btn) {
+      btn.classList.toggle("active", Number(btn.dataset.depth) === d);
     });
+    el("status").textContent = "";
   }
 
   function load(cfg) {
     var c = Object.assign({}, DEFAULTS, cfg || {});
-    var d = clamp(Number(c.depth_percent), 0, 100);
-    var w = evenWalls(Number(c.min_walls));
-    var b = clamp(Math.round(Number(c.base_filament)), 0, 64);
+    state.global = {
+      depth_percent: clamp(Number(c.depth_percent), 0, 100),
+      min_walls: evenWalls(Number(c.min_walls)),
+      smooth_transition: !!c.smooth_transition,
+      base_filament: clamp(Math.round(Number(c.base_filament)), 0, 64)
+    };
+    var parsed = parseOverridesText(c.object_overrides || "");
+    state.overrides = parsed.overrides;
+    state.extraLines = parsed.extraLines;
 
-    el("n-depth").value = d;
-    el("r-depth").value = d;
-    el("n-walls").value = w;
-    el("r-walls").value = clamp(w, 2, 20);
-    el("c-smooth").checked = !!c.smooth_transition;
-    populateBaseSelect(el("s-base"), b, slotCount);
-    updateSwatch(el("base-swatch"), b);
-    el("t-overrides").value = c.object_overrides || "";
-    updateChipActive(d);
+    renderScopeOptions();
+    renderFormForScope();
 
     var ro = !!context.readOnly;
-    ["n-depth", "r-depth", "n-walls", "r-walls", "c-smooth", "s-base", "t-overrides", "save"].forEach(function (id) {
-      el(id).disabled = ro;
-    });
-    renderObjectTable(
-      { depth_percent: d, min_walls: w, smooth_transition: !!c.smooth_transition, base_filament: b },
-      c.object_overrides || "",
-      ro
-    );
-
     var restore = el("restore");
     var isPreset = context.scope === "preset";
-    restore.textContent = isPreset ? "使用全局设置 / Use global" : "恢复默认 / Restore defaults";
+    restore.textContent = isPreset ? T.useGlobal : T.restore;
     restore.disabled = ro || (isPreset && !context.hasPresetOverride);
   }
 
-  function readForm() {
+  function buildPayload() {
     return {
-      depth_percent: clamp(Number(el("n-depth").value) || 0, 0, 100),
-      min_walls: evenWalls(Number(el("n-walls").value) || 2),
-      smooth_transition: !!el("c-smooth").checked,
-      base_filament: clamp(Math.round(Number(el("s-base").value) || 0), 0, 64),
-      object_overrides: el("t-overrides").value || ""
+      depth_percent: state.global.depth_percent,
+      min_walls: state.global.min_walls,
+      smooth_transition: !!state.global.smooth_transition,
+      base_filament: state.global.base_filament,
+      object_overrides: serializeOverrides()
     };
   }
 
-  el("r-depth").addEventListener("input", function () { el("n-depth").value = this.value; updateChipActive(this.value); });
+  el("s-scope").addEventListener("change", function () {
+    state.scope = this.value;
+    renderFormForScope();
+  });
+
+  el("c-obj-override").addEventListener("change", function () {
+    var obj = activeTargetObj();
+    if (!obj) return;
+    if (this.checked) {
+      state.overrides[state.scope] = {
+        name: obj.name,
+        depth_percent: state.global.depth_percent,
+        min_walls: state.global.min_walls,
+        smooth_transition: state.global.smooth_transition,
+        base_filament: state.global.base_filament
+      };
+    } else {
+      delete state.overrides[state.scope];
+    }
+    renderScopeOptions();
+    renderFormForScope();
+    el("status").textContent = "";
+  });
+
+  el("r-depth").addEventListener("input", function () {
+    el("n-depth").value = this.value;
+    commitControlChange();
+  });
   el("n-depth").addEventListener("input", function () {
     var v = clamp(Number(this.value) || 0, 0, 100);
     el("r-depth").value = v;
-    updateChipActive(v);
+    commitControlChange();
   });
-  el("r-walls").addEventListener("input", function () { el("n-walls").value = this.value; });
   el("n-walls").addEventListener("change", function () {
-    var w = evenWalls(Number(this.value) || 2);
-    this.value = w;
-    el("r-walls").value = clamp(w, 2, 20);
+    this.value = String(evenWalls(Number(this.value) || 2));
+    commitControlChange();
   });
-  el("s-base").addEventListener("change", function () { updateSwatch(el("base-swatch"), this.value); });
-  el("t-overrides").addEventListener("change", function () {
-    renderObjectTable(readForm(), this.value, !!context.readOnly);
+  el("c-smooth").addEventListener("change", commitControlChange);
+  el("s-base").addEventListener("change", function () {
+    updateSwatch(el("base-swatch"), this.value);
+    commitControlChange();
   });
 
-  document.querySelectorAll(".chip").forEach(function (btn) {
+  document.querySelectorAll(".qlink").forEach(function (btn) {
     btn.addEventListener("click", function () {
       if (context.readOnly) return;
       el("n-depth").value = btn.dataset.depth;
       el("r-depth").value = btn.dataset.depth;
-      el("n-walls").value = btn.dataset.walls;
-      el("r-walls").value = btn.dataset.walls;
-      el("c-smooth").checked = btn.dataset.smooth === "1";
-      updateChipActive(btn.dataset.depth);
+      commitControlChange();
     });
   });
 
   el("save").addEventListener("click", function () {
-    if (host && host.saveConfig) host.saveConfig(readForm());
+    if (host && host.saveConfig) host.saveConfig(buildPayload());
   });
   el("restore").addEventListener("click", function () {
     if (host && host.restoreDefaults) host.restoreDefaults();
@@ -707,7 +816,7 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
       if (first) { first = false; return; }
       if (host.getContext) context = host.getContext();
       load(cfg);
-      el("status").textContent = "已保存 / Saved";
+      el("status").textContent = T.saved;
     });
   }
 })();
@@ -724,7 +833,7 @@ def render_config_ui(
 ) -> str:
     """Render the embedded HTML config panel bound to `window.<host_bridge>`."""
     cfg = defaults if defaults is not None else DEFAULTS
-    scene = scene_data if scene_data is not None else {"objects": [], "filaments": []}
+    scene = scene_data if scene_data is not None else {"objects": [], "filaments": [], "language": ""}
     return (
         _CONFIG_UI_TEMPLATE
         .replace("__PLUGIN_DEFAULTS__", json.dumps(cfg))
