@@ -352,7 +352,7 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
   var T = isZh ? {
     depth: "涂色深度",
     tipDepth: "按截面局部粗细限制侧面涂色深度。100% 为原样关闭；常规推荐 ≤15%；透明/半透明件推荐直接设 0%。",
-    q15: "15%", q0: "0%", q100: "关闭",
+    q15: "15%", q0: "0%", q100: "100%",
     walls: "涂色最小墙壁层数",
     tipWalls: "正偶数 ≥2（2 = 1 圈闭合墙，4 = 2 圈闭合墙），自动随当前喷嘴与壁线宽换算。",
     unitWalls: "线",
@@ -370,7 +370,7 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
   } : {
     depth: "Paint depth",
     tipDepth: "Limit side paint depth as % of local thickness. 100% = disabled; ≤15% recommended; 0% for translucent prints.",
-    q15: "15%", q0: "0%", q100: "Off",
+    q15: "15%", q0: "0%", q100: "100%",
     walls: "Paint minimum wall lines",
     tipWalls: "Even integer ≥2 (2 = 1 closed loop), scaling automatically with wall line width.",
     unitWalls: "lines",

@@ -10,10 +10,10 @@ A slicer-agnostic plugin repository bringing **Multi-Color Paint Depth (V6)** �
 
 | Slicer / 切片软件 | Plugin Status | Required Hook / 关键能力 | Adapter & Notes |
 | :--- | :--- | :--- | :--- |
-| **OrcaSlicer 2.5.4+** | **Live & Verified ✅** | Python `SlicingPipelineCapabilityBase` (`Step.posSlice`) + C++ `ExPolygon` Clipper | [`adapters/orcaslicer`](adapters/orcaslicer/README.md) — builds into single-file `dist/orcaslicer/paint_depth.py` |
+| **OrcaSlicer 2.5.4+** | **Live & Verified ✅** | Python `SlicingPipelineCapabilityBase` (`Step.posSlice`) + C++ `ExPolygon` Clipper | [`adapters/orcaslicer`](adapters/orcaslicer/README.md) — single-file `paint_depth.py` · Native PR [#18651](https://github.com/OrcaSlicer/OrcaSlicer/pull/18651) |
 | **QIDI Studio / Elegoo Slicer / Anycubic Slicer Next / Creality Print** | **Auto-Ready on Upstream 2.5+ Sync 🟡** | Inherits OrcaSlicer 2.5+ Python plugin host once upstream is merged | [`adapters/orca_derivatives`](adapters/orca_derivatives/README.md) |
-| **PrusaSlicer 3.0+** | **Watching (API Gap) ⏳** | Lua 5.4 plugin API currently exposes only `project.plugin` + `printmodes` (no `posSlice` / `LayerRegion` hook yet) | [`adapters/prusaslicer`](adapters/prusaslicer/README.md) (+ native C++ PR available) |
-| **Bambu Studio** | **Watching (No SDK) ⏳** | Only closed network/camera plugins; no slicing-pipeline SDK yet | [`adapters/bambustudio`](adapters/bambustudio/README.md) (+ native C++ PR available) |
+| **PrusaSlicer 3.0+** | **Watching (API Gap) ⏳** | Lua 5.4 plugin API currently exposes only `project.plugin` + `printmodes` (no `posSlice` / `LayerRegion` hook yet) | [`adapters/prusaslicer`](adapters/prusaslicer/README.md) · Native PR [#16580](https://github.com/prusa3d/PrusaSlicer/pull/16580) |
+| **Bambu Studio** | **Watching (No SDK) ⏳** | Only closed network/camera plugins; no slicing-pipeline SDK yet | [`adapters/bambustudio`](adapters/bambustudio/README.md) · Native PR [#13867](https://github.com/bambulab/BambuStudio/pull/13867) |
 | **UltiMaker Cura 5.x+** | **Exploring 🧭** | Uranium Python + CuraEngine backend plugin hooks (different multi-extruder model vs facet painting) | [`adapters/cura`](adapters/cura/README.md) |
 
 See [`docs/slicer-api-tracker.md`](docs/slicer-api-tracker.md) for detailed technical capability tracking across all slicers.
@@ -31,19 +31,27 @@ See [`docs/slicer-api-tracker.md`](docs/slicer-api-tracker.md) for detailed tech
 
 ## Quick Start (OrcaSlicer 2.5.4+) · 快速使用
 
-```bash
-# 1. Build zero-dependency single-file plugin + zip bundle
-python tools/build_dist.py
+### Option A: Download Prebuilt Single-File Plugin (Recommended / 推荐直接下载)
 
-# 2. Generated artifacts:
-#    dist/orcaslicer/paint_depth.py
-#    dist/orcaslicer/orcaslicer-paint-depth-v1.0.0.zip
+Download `paint_depth.py` directly from [GitHub Releases](https://github.com/GitRuozhi/slicer-paint-depth-plugins/releases) (zero external dependencies).
+
+### Option B: Build From Source / 从源码打包
+
+```bash
+python tools/build_dist.py
+# Generated artifacts:
+#   dist/orcaslicer/paint_depth.py
+#   dist/orcaslicer/orcaslicer-paint-depth-v1.0.0.zip
 ```
 
-Then in **OrcaSlicer 2.5.4+**:
-1. **Plugins → Install local plugin** → select `dist/orcaslicer/paint_depth.py` and enable it.
-2. Turn on **Advanced** mode (`工艺 → 高级` toggle), go to **Others → Slicing Pipeline Plugin**, and select **`Paint Depth`**.
-3. Click **Plugin Configuration** (or the **Config** tab in the Plugins dialog) to tune global settings (`15%` general / `0%` translucent), base filament dropdown with live color swatches, and the **per-object table** (check `单独` on any plate object to give it its own depth, wall lines, smoothing, and base filament).
+### Install & Use in OrcaSlicer 2.5.4+ / 安装与使用
+
+1. **Plugins（插件）→ Install local plugin（安装本地插件）** → select `paint_depth.py` and enable it.
+2. Turn on **Advanced** mode（开启左侧 `工艺` 旁边的**高级**开关）, go to **Others（其他）→ Slicing Pipeline Plugin（切片流水线插件）**, and select **`Paint Depth`**.
+3. Click **Plugin Configuration（插件配置）** to configure:
+   - Minimalist 4-option global panel (`Paint depth`, `Paint minimum wall lines`, `Smooth paint depth transition`, `Paint base filament` with live color swatches; dependent options auto-hide at `100%`).
+   - Direct per-object list below showing every object on the plate — edit any value on an object row to override it directly, or click `↺` to follow global again.
+   - Auto-matches OrcaSlicer UI language (ZH / EN) and Light / Dark themes.
 
 ---
 

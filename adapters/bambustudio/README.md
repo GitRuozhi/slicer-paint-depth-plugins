@@ -11,4 +11,4 @@
 If Bambu Studio adopts OrcaSlicer 2.5+'s `SlicingPipeline` Python plugin SDK (or introduces its own post-`posSlice` plugin API), `adapters/bambustudio/` can immediately wrap `core/paint_depth_core/` with minimal adapter code.
 
 ## Available Today
-- Native C++ V6 implementation is available as an upstream Draft PR on `bambulab/BambuStudio`.
+- Native C++ V6 implementation is open upstream: Feature Request [#13866](https://github.com/bambulab/BambuStudio/issues/13866) · Draft PR [#13867](https://github.com/bambulab/BambuStudio/pull/13867) · [Windows x64 portable build (`paint-depth-v1.0`)](https://github.com/GitRuozhi/BambuStudio/releases/tag/paint-depth-v1.0).

@@ -20,5 +20,5 @@ Once PrusaSlicer exposes a `posSlice` / post-segmentation hook (either in Lua or
 we will implement `adapters/prusaslicer/` directly against `core/paint_depth_core/` (or a Lua port mirroring `core/paint_depth_core/`).
 
 ## Available Today
-- Native C++20 V6 implementation (exact interior 2D Voronoi MAT + 32-layer dual-curve smoothing + `base_filament` override) is already ported and unit-tested against PrusaSlicer 3.0 (`fff_print_tests "[MultiMaterialSegmentation]"`).
+- Native C++20 V6 implementation is open upstream: Feature Request [#16579](https://github.com/prusa3d/PrusaSlicer/discussions/16579) · Draft PR [#16580](https://github.com/prusa3d/PrusaSlicer/pull/16580) · [Windows x64 portable build (`paint-depth-v1.0`)](https://github.com/GitRuozhi/PrusaSlicer/releases/tag/paint-depth-v1.0).
 - See [`capability_probe.lua`](capability_probe.lua) for a quick runtime check against future PrusaSlicer releases.
