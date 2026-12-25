@@ -159,6 +159,8 @@ def build_orcaslicer() -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     out_py = out_dir / "paint_depth.py"
     out_py.write_text(bundled, encoding="utf-8", newline="\n")
+    out_cloud_py = out_dir / "paint_depth_any.py"
+    out_cloud_py.write_text(bundled, encoding="utf-8", newline="\n")
 
     zip_path = out_dir / f'orcaslicer-paint-depth-v{meta["version"]}.zip'
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
