@@ -42,8 +42,8 @@ python tools/build_dist.py
 
 Then in **OrcaSlicer 2.5.4+**:
 1. **Plugins → Install local plugin** → select `dist/orcaslicer/paint_depth.py` and enable it.
-2. **Process settings → Others → Slicing pipeline plugins** → enable **`Paint Depth`**.
-3. Click the gear icon next to **`Paint Depth`** to tune depth (`15%` general / `0%` translucent), minimum wall lines (`2`, even), smooth transition, base filament, and optional per-object overrides.
+2. Turn on **Advanced** mode (`工艺 → 高级` toggle), go to **Others → Slicing Pipeline Plugin**, and select **`Paint Depth`**.
+3. Click **Plugin Configuration** (or the **Config** tab in the Plugins dialog) to tune global settings (`15%` general / `0%` translucent), base filament dropdown with live color swatches, and the **per-object table** (check `单独` on any plate object to give it its own depth, wall lines, smoothing, and base filament).
 
 ---
 

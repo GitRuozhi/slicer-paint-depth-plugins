@@ -291,6 +291,59 @@ def apply_orca_paint_depth(ctx: Any, cfg: dict[str, Any]) -> str:
     return result.message
 
 
+def _collect_orca_scene_data() -> dict[str, Any]:
+    """Safely read current plate objects and filament colors on the UI thread for the Config UI."""
+    objects_out: list[dict[str, Any]] = []
+    filaments_out: list[dict[str, Any]] = []
+    try:
+        model = orca.host.model()
+        if model is not None:
+            for mo in model.objects():
+                name = str(getattr(mo, "name", "") or "").strip()
+                if not name:
+                    continue
+                painted = False
+                try:
+                    painted = bool(mo.is_mm_painted())
+                except Exception:
+                    pass
+                extruder = 1
+                try:
+                    for vol in mo.volumes():
+                        if vol.is_model_part():
+                            eid = int(vol.extruder_id())
+                            if eid > 0:
+                                extruder = eid
+                                break
+                except Exception:
+                    pass
+                objects_out.append({"name": name, "painted": painted, "extruder": extruder})
+    except Exception:
+        pass
+
+    try:
+        bundle = orca.host.preset_bundle()
+        if bundle is not None:
+            cols_raw = str(bundle.full_config_value("filament_colour") or "")
+            types_raw = str(bundle.full_config_value("filament_type") or "")
+            names: list[str] = []
+            try:
+                names = list(bundle.current_filament_preset_names())
+            except Exception:
+                pass
+            cols = [c.strip() for c in cols_raw.split(";") if c.strip()] if cols_raw else []
+            types = [t.strip() for t in types_raw.split(";")] if types_raw else []
+            count = max(len(cols), len(names), len(types))
+            for i in range(count):
+                color = cols[i] if i < len(cols) else ""
+                label = names[i] if i < len(names) and names[i] else (types[i] if i < len(types) and types[i] else "PLA")
+                filaments_out.append({"slot": i + 1, "color": color, "label": label})
+    except Exception:
+        pass
+
+    return {"objects": objects_out, "filaments": filaments_out}
+
+
 class PaintDepthPipeline(orca.slicing.SlicingPipelineCapabilityBase):
     def get_name(self) -> str:
         return "Paint Depth"
@@ -302,7 +355,7 @@ class PaintDepthPipeline(orca.slicing.SlicingPipelineCapabilityBase):
         return True
 
     def get_config_ui(self) -> str:
-        return render_config_ui(DEFAULTS, host_bridge="orca")
+        return render_config_ui(DEFAULTS, host_bridge="orca", scene_data=_collect_orca_scene_data())
 
     def execute(self, ctx: Any) -> Any:
         if ctx.step != orca.slicing.Step.posSlice or ctx.object is None:
