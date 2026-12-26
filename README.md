@@ -52,7 +52,7 @@ python tools/build_dist.py
 # Generated artifacts:
 #   dist/orcaslicer/paint_depth.py
 #   dist/orcaslicer/paint_depth_any.py
-#   dist/orcaslicer/orcaslicer-paint-depth-v1.0.0.zip
+#   dist/orcaslicer/orcaslicer-paint-depth-v1.0.1.zip
 ```
 
 ### Enable & Use in OrcaSlicer 2.5.4+ / 启用步骤
