@@ -15,6 +15,7 @@ Design principles:
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .config import DEFAULTS
@@ -57,6 +58,25 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     --active-row: rgba(0, 168, 150, 0.12);
     --pill-bg: rgba(0, 168, 150, 0.18);
     --pill-fg: #5eead4;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-orca-theme="light"]) {
+      --bg: var(--orca-bg, #22252a);
+      --fg: var(--orca-fg, #e6edf3);
+      --muted: var(--orca-muted, #8b949e);
+      --accent: var(--orca-accent, #00a896);
+      --accent-fg: var(--orca-accent-fg, #ffffff);
+
+      --surface: #292e36;
+      --input-bg: #1c2128;
+      --hover: #323842;
+      --border-ui: #444c56;
+      --divider: #333a44;
+      --active-row: rgba(0, 168, 150, 0.12);
+      --pill-bg: rgba(0, 168, 150, 0.18);
+      --pill-fg: #5eead4;
+    }
   }
 
   * { box-sizing: border-box; }
@@ -354,12 +374,12 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     tipDepth: "按截面局部粗细限制侧面涂色深度。100% 为原样关闭；常规推荐 ≤15%；透明/半透明件推荐直接设 0%。",
     q15: "15%", q0: "0%", q100: "100%",
     walls: "涂色最小墙壁层数",
-    tipWalls: "正偶数 ≥2（2 = 1 圈闭合墙，4 = 2 圈闭合墙），自动随当前喷嘴与壁线宽换算。",
+    tipWalls: "正偶数 2-100（2 = 1 圈闭合墙，4 = 2 圈闭合墙），自动随当前喷嘴与壁线宽换算。",
     unitWalls: "线",
     smooth: "涂色平滑层间过渡",
     tipSmooth: "沿 Z 轴双曲线平滑过渡涂色深度（32 层封顶），消除硬色阶且不突破最小墙厚。",
     base: "涂色基色",
-    tipBase: "0 = 跟随对象默认耗材；指定第 k 号耗材作内芯（需该耗材已在对象上出现过）。",
+    tipBase: "0 = 跟随对象默认耗材；指定第 k 号耗材作内芯（须已存在于该对象上）。",
     followObj: "跟随对象",
     slotLabel: function (s, lbl) { return "#" + s + " " + (lbl || ("耗材 " + s)); },
     objects: "单对象设置",
@@ -372,7 +392,7 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     tipDepth: "Limit side paint depth as % of local thickness. 100% = disabled; ≤15% recommended; 0% for translucent prints.",
     q15: "15%", q0: "0%", q100: "100%",
     walls: "Paint minimum wall lines",
-    tipWalls: "Even integer ≥2 (2 = 1 closed loop), scaling automatically with wall line width.",
+    tipWalls: "Even integer in [2, 100] (2 = 1 closed loop), scaling automatically with wall line width.",
     unitWalls: "lines",
     smooth: "Smooth paint depth transition",
     tipSmooth: "Dual-curve Z-axis smoothing (32-layer cap) without violating minimum wall thickness.",
@@ -389,7 +409,35 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
 
   function el(id) { return document.getElementById(id); }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-  function evenWalls(v) { v = clamp(Math.round(v), 2, 100); return (v % 2) ? v + 1 : v; }
+  function numOr(v, fallback) {
+    if (v === null || v === undefined || typeof v === "boolean") return fallback;
+    var s = (typeof v === "string") ? v.trim() : v;
+    if (s === "") return fallback;
+    var n = Number(s);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  function parseBool(v, fallback) {
+    if (typeof v === "boolean") return v;
+    if (typeof v === "number") return Number.isFinite(v) ? (v !== 0) : !!fallback;
+    if (typeof v === "string") {
+      var s = v.trim().toLowerCase();
+      if (s === "1" || s === "true" || s === "yes" || s === "on") return true;
+      if (s === "0" || s === "false" || s === "no" || s === "off" || s === "") return false;
+      var n = Number(s);
+      if (Number.isFinite(n)) return n !== 0;
+    }
+    return !!fallback;
+  }
+  function evenWalls(v) {
+    v = Math.round(numOr(v, 2));
+    if (v < 2) return 2;
+    if (v >= 100) return 100;
+    return (v % 2) ? v + 1 : v;
+  }
+  function normBase(v, fallback) {
+    var n = Math.round(numOr(v, fallback));
+    return n < 0 ? 0 : n;
+  }
 
   el("lbl-depth").textContent = T.depth;   el("lbl-depth").title = T.tipDepth;
   el("q-15").textContent = T.q15;          el("q-0").textContent = T.q0; el("q-100").textContent = T.q100;
@@ -402,15 +450,17 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
 
   var plateObjects = Array.isArray(SCENE.objects) ? SCENE.objects : [];
   var filaments = Array.isArray(SCENE.filaments) ? SCENE.filaments : [];
-  var slotCount = Math.max(filaments.length, 4);
+  var slotCount = filaments.length;
   var filamentBySlot = {};
   filaments.forEach(function (f) { filamentBySlot[Number(f.slot)] = f; });
 
   var state = {
     global: { depth_percent: 15, min_walls: 2, smooth_transition: true, base_filament: 0 },
-    overrides: {},  // lowercase name -> { depth_percent, min_walls, smooth_transition, base_filament }
-    extraLines: []
+    overrides: {},  // exact object name -> { depth_percent, min_walls, smooth_transition, base_filament }
+    extraMap: {},   // exact object names not currently on plate (preserved losslessly)
+    extraLines: []  // legacy wildcard/comment lines
   };
+  var pendingSave = false;
 
   function fillBaseSelect(sel, selectedVal) {
     sel.innerHTML = "";
@@ -418,7 +468,8 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     o0.value = "0";
     o0.textContent = T.followObj;
     sel.appendChild(o0);
-    var n = Math.max(slotCount, Number(selectedVal) || 0);
+    var selSlot = normBase(selectedVal, 0);
+    var n = Math.max(slotCount, selSlot);
     for (var s = 1; s <= n; s++) {
       var info = filamentBySlot[s];
       var opt = document.createElement("option");
@@ -426,7 +477,7 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
       opt.textContent = T.slotLabel(s, info && info.label);
       sel.appendChild(opt);
     }
-    sel.value = String(clamp(Math.round(Number(selectedVal) || 0), 0, 64));
+    sel.value = String(selSlot);
   }
 
   function updateSwatch(swEl, slot) {
@@ -441,11 +492,24 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     swEl.style.background = (info && info.color) ? info.color : "var(--accent)";
   }
 
-  function parseOverridesText(raw) {
+  function normalizeEntry(raw, base) {
+    return {
+      depth_percent: clamp(numOr(raw.depth_percent, base.depth_percent), 0, 100),
+      min_walls: evenWalls(numOr(raw.min_walls, base.min_walls)),
+      smooth_transition: parseBool(raw.smooth_transition, base.smooth_transition),
+      base_filament: normBase(raw.base_filament, base.base_filament)
+    };
+  }
+
+  function parseLegacyOverridesText(raw) {
     var overrides = {};
     var extraLines = [];
-    var plateByKey = {};
-    plateObjects.forEach(function (o) { plateByKey[o.name.trim().toLowerCase()] = o; });
+    var plateByLower = {};
+    plateObjects.forEach(function (o) {
+      var lk = o.name.trim().toLowerCase();
+      if (!plateByLower[lk]) plateByLower[lk] = [];
+      plateByLower[lk].push(o.name);
+    });
 
     (raw || "").split(/\r?\n/).forEach(function (origLine) {
       var line = origLine.trim();
@@ -458,7 +522,8 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
       var pat = line.slice(0, idx).trim();
       var spec = line.slice(idx + 1).trim();
       var key = pat.toLowerCase();
-      if (!plateByKey[key]) {
+      var matches = plateByLower[key];
+      if (!matches || matches.length !== 1) {
         extraLines.push(origLine);
         return;
       }
@@ -474,37 +539,39 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
         var k = tok.slice(0, eq).trim().toLowerCase();
         var v = tok.slice(eq + 1).trim().replace(/%$/, "");
         if (k === "depth" || k === "depth_percent") {
-          var d = parseFloat(v); if (!isNaN(d)) entry.depth_percent = clamp(d, 0, 100);
+          var d = numOr(v, NaN); if (Number.isFinite(d)) entry.depth_percent = clamp(d, 0, 100);
         } else if (k === "walls" || k === "min_walls") {
-          var w = parseInt(v, 10); if (!isNaN(w)) entry.min_walls = evenWalls(w);
+          var w = numOr(v, NaN); if (Number.isFinite(w)) entry.min_walls = evenWalls(w);
         } else if (k === "smooth" || k === "smooth_transition") {
-          entry.smooth_transition = (v === "1" || v.toLowerCase() === "true" || v.toLowerCase() === "yes");
+          entry.smooth_transition = parseBool(v, entry.smooth_transition);
         } else if (k === "base" || k === "base_filament") {
-          var b = parseInt(v, 10); if (!isNaN(b)) entry.base_filament = clamp(b, 0, 64);
+          var b = numOr(v, NaN); if (Number.isFinite(b)) entry.base_filament = normBase(b, entry.base_filament);
         }
       });
-      overrides[key] = entry;
+      overrides[matches[0]] = entry;
     });
     return { overrides: overrides, extraLines: extraLines };
   }
 
-  function serializeOverrides() {
-    var lines = state.extraLines.slice();
-    plateObjects.forEach(function (o) {
-      var key = o.name.trim().toLowerCase();
-      var ov = state.overrides[key];
-      if (!ov) return;
-      lines.push(
-        o.name + ": depth=" + clamp(Number(ov.depth_percent) || 0, 0, 100) +
-        ", walls=" + evenWalls(Number(ov.min_walls) || 2) +
-        ", smooth=" + (ov.smooth_transition ? 1 : 0) +
-        ", base=" + clamp(Math.round(Number(ov.base_filament) || 0), 0, 64)
-      );
+  function serializeOverridesMap() {
+    var out = {};
+    Object.keys(state.extraMap).forEach(function (k) {
+      out[k] = state.extraMap[k];
     });
-    return lines.join("\n");
+    plateObjects.forEach(function (o) {
+      var ov = state.overrides[o.name];
+      if (!ov) return;
+      out[o.name] = {
+        depth_percent: clamp(numOr(ov.depth_percent, state.global.depth_percent), 0, 100),
+        min_walls: evenWalls(numOr(ov.min_walls, state.global.min_walls)),
+        smooth_transition: !!ov.smooth_transition,
+        base_filament: normBase(ov.base_filament, state.global.base_filament)
+      };
+    });
+    return out;
   }
 
-  var rowControls = {}; // key -> { row, depth, walls, smooth, base, sw }
+  var rowControls = {}; // exact object name -> { row, depth, walls, smooth, base, sw }
 
   function updateCustomCount() {
     var n = Object.keys(state.overrides).length;
@@ -519,8 +586,8 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
 
   function syncFollowRowsToGlobal() {
     plateObjects.forEach(function (o) {
-      var key = o.name.trim().toLowerCase();
-      if (state.overrides[key]) return;
+      var key = o.name;
+      if (Object.prototype.hasOwnProperty.call(state.overrides, key)) return;
       var rc = rowControls[key];
       if (!rc) return;
       rc.depth.value = String(state.global.depth_percent);
@@ -545,18 +612,17 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
 
     var head = document.createElement("div");
     head.className = "obj-colhead";
-    head.innerHTML =
-      "<span>" + T.colObj + "</span>" +
-      "<span>" + T.colDepth + "</span>" +
-      "<span>" + T.colWalls + "</span>" +
-      "<span style='text-align:center;'>" + T.colSmooth + "</span>" +
-      "<span>" + T.colBase + "</span>" +
-      "<span></span>";
+    [T.colObj, T.colDepth, T.colWalls, T.colSmooth, T.colBase, ""].forEach(function (label, i) {
+      var sp = document.createElement("span");
+      sp.textContent = label;
+      if (i === 3) sp.style.textAlign = "center";
+      head.appendChild(sp);
+    });
     list.appendChild(head);
 
     plateObjects.forEach(function (o) {
-      var key = o.name.trim().toLowerCase();
-      var ov = state.overrides[key] || null;
+      var key = o.name;
+      var ov = Object.prototype.hasOwnProperty.call(state.overrides, key) ? state.overrides[key] : null;
       var val = ov || state.global;
 
       var row = document.createElement("div");
@@ -632,27 +698,67 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
       btnReset.disabled = ro;
       row.appendChild(btnReset);
 
-      function markCustom() {
+      function currentOrGlobal() {
+        return Object.prototype.hasOwnProperty.call(state.overrides, key) ? state.overrides[key] : state.global;
+      }
+
+      function markCustom(patch) {
+        var prev = currentOrGlobal();
         state.overrides[key] = {
-          depth_percent: clamp(Number(inpD.value) || 0, 0, 100),
-          min_walls: evenWalls(Number(inpW.value) || 2),
-          smooth_transition: !!inpS.checked,
-          base_filament: clamp(Math.round(Number(selB.value) || 0), 0, 64)
+          depth_percent: patch && patch.depth_percent !== undefined ? patch.depth_percent : prev.depth_percent,
+          min_walls: patch && patch.min_walls !== undefined ? patch.min_walls : prev.min_walls,
+          smooth_transition: patch && patch.smooth_transition !== undefined ? patch.smooth_transition : prev.smooth_transition,
+          base_filament: patch && patch.base_filament !== undefined ? patch.base_filament : prev.base_filament
         };
         row.classList.add("is-custom");
         updateCustomCount();
+        pendingSave = false;
         el("status").textContent = "";
       }
 
-      inpD.addEventListener("input", markCustom);
-      inpW.addEventListener("change", function () {
-        this.value = String(evenWalls(Number(this.value) || 2));
-        markCustom();
+      inpD.addEventListener("input", function () {
+        var d = numOr(this.value, NaN);
+        if (!Number.isFinite(d)) return;
+        markCustom({ depth_percent: clamp(d, 0, 100) });
       });
-      inpS.addEventListener("change", markCustom);
+      inpD.addEventListener("blur", function () {
+        var d = numOr(this.value, NaN);
+        if (!Number.isFinite(d)) {
+          this.value = String(currentOrGlobal().depth_percent);
+          return;
+        }
+        var clamped = clamp(d, 0, 100);
+        this.value = String(clamped);
+        markCustom({ depth_percent: clamped });
+      });
+      inpW.addEventListener("input", function () {
+        var w = numOr(this.value, NaN);
+        if (!Number.isFinite(w)) return;
+        markCustom({ min_walls: evenWalls(w) });
+      });
+      inpW.addEventListener("change", function () {
+        var w = numOr(this.value, NaN);
+        if (!Number.isFinite(w)) {
+          this.value = String(currentOrGlobal().min_walls);
+          return;
+        }
+        var ev = evenWalls(w);
+        this.value = String(ev);
+        markCustom({ min_walls: ev });
+      });
+      inpW.addEventListener("blur", function () {
+        var w = numOr(this.value, NaN);
+        if (!Number.isFinite(w)) {
+          this.value = String(currentOrGlobal().min_walls);
+        }
+      });
+      inpS.addEventListener("change", function () {
+        markCustom({ smooth_transition: !!this.checked });
+      });
       selB.addEventListener("change", function () {
-        updateSwatch(swB, this.value);
-        markCustom();
+        var b = normBase(this.value, 0);
+        updateSwatch(swB, b);
+        markCustom({ base_filament: b });
       });
       btnReset.addEventListener("click", function () {
         delete state.overrides[key];
@@ -663,6 +769,7 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
         selB.value = String(state.global.base_filament);
         updateSwatch(swB, state.global.base_filament);
         updateCustomCount();
+        pendingSave = false;
         el("status").textContent = "";
       });
 
@@ -673,10 +780,10 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     updateCustomCount();
   }
 
-  function refreshGlobalUI() {
+  function refreshGlobalUI(skipDepthInput) {
     var d = state.global.depth_percent;
     el("r-depth").value = d;
-    el("n-depth").value = d;
+    if (!skipDepthInput) el("n-depth").value = d;
     el("n-walls").value = state.global.min_walls;
     el("c-smooth").checked = !!state.global.smooth_transition;
     fillBaseSelect(el("s-base"), state.global.base_filament);
@@ -692,20 +799,37 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
   function load(cfg) {
     var c = Object.assign({}, DEFAULTS, cfg || {});
     state.global = {
-      depth_percent: clamp(Number(c.depth_percent), 0, 100),
-      min_walls: evenWalls(Number(c.min_walls)),
-      smooth_transition: !!c.smooth_transition,
-      base_filament: clamp(Math.round(Number(c.base_filament)), 0, 64)
+      depth_percent: clamp(numOr(c.depth_percent, DEFAULTS.depth_percent), 0, 100),
+      min_walls: evenWalls(numOr(c.min_walls, DEFAULTS.min_walls)),
+      smooth_transition: parseBool(c.smooth_transition, !!DEFAULTS.smooth_transition),
+      base_filament: normBase(c.base_filament, DEFAULTS.base_filament)
     };
-    var parsed = parseOverridesText(c.object_overrides || "");
-    state.overrides = parsed.overrides;
-    state.extraLines = parsed.extraLines;
+
+    var parsedLegacy = parseLegacyOverridesText(typeof c.object_overrides === "string" ? c.object_overrides : "");
+    state.overrides = parsedLegacy.overrides;
+    state.extraLines = parsedLegacy.extraLines;
+    state.extraMap = {};
+
+    var plateSet = {};
+    plateObjects.forEach(function (o) { plateSet[o.name] = true; });
+    if (c.object_overrides_map && typeof c.object_overrides_map === "object" && !Array.isArray(c.object_overrides_map)) {
+      Object.keys(c.object_overrides_map).forEach(function (k) {
+        var raw = c.object_overrides_map[k];
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+        var norm = normalizeEntry(raw, state.global);
+        if (plateSet[k]) {
+          state.overrides[k] = norm;
+        } else {
+          state.extraMap[k] = norm;
+        }
+      });
+    }
 
     var ro = !!context.readOnly;
     ["r-depth", "n-depth", "n-walls", "c-smooth", "s-base", "save"].forEach(function (id) {
       el(id).disabled = ro;
     });
-    refreshGlobalUI();
+    refreshGlobalUI(false);
     renderObjectList();
 
     var restore = el("restore");
@@ -720,61 +844,95 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
       min_walls: state.global.min_walls,
       smooth_transition: !!state.global.smooth_transition,
       base_filament: state.global.base_filament,
-      object_overrides: serializeOverrides()
+      object_overrides: state.extraLines.join("\n"),
+      object_overrides_map: serializeOverridesMap()
     };
   }
 
   el("r-depth").addEventListener("input", function () {
-    state.global.depth_percent = clamp(Number(this.value) || 0, 0, 100);
-    refreshGlobalUI();
+    var d = numOr(this.value, NaN);
+    if (!Number.isFinite(d)) return;
+    state.global.depth_percent = clamp(d, 0, 100);
+    refreshGlobalUI(false);
+    pendingSave = false;
     el("status").textContent = "";
   });
   el("n-depth").addEventListener("input", function () {
-    state.global.depth_percent = clamp(Number(this.value) || 0, 0, 100);
-    refreshGlobalUI();
+    var d = numOr(this.value, NaN);
+    if (!Number.isFinite(d)) return;
+    state.global.depth_percent = clamp(d, 0, 100);
+    refreshGlobalUI(true);
+    pendingSave = false;
     el("status").textContent = "";
   });
+  el("n-depth").addEventListener("blur", function () {
+    var d = numOr(this.value, NaN);
+    if (!Number.isFinite(d)) {
+      this.value = String(state.global.depth_percent);
+      return;
+    }
+    state.global.depth_percent = clamp(d, 0, 100);
+    refreshGlobalUI(false);
+  });
   el("n-walls").addEventListener("change", function () {
-    state.global.min_walls = evenWalls(Number(this.value) || 2);
-    refreshGlobalUI();
+    var w = numOr(this.value, NaN);
+    if (!Number.isFinite(w)) {
+      this.value = String(state.global.min_walls);
+      return;
+    }
+    state.global.min_walls = evenWalls(w);
+    refreshGlobalUI(false);
+    pendingSave = false;
     el("status").textContent = "";
+  });
+  el("n-walls").addEventListener("blur", function () {
+    var w = numOr(this.value, NaN);
+    if (!Number.isFinite(w)) {
+      this.value = String(state.global.min_walls);
+    }
   });
   el("c-smooth").addEventListener("change", function () {
     state.global.smooth_transition = !!this.checked;
     syncFollowRowsToGlobal();
+    pendingSave = false;
     el("status").textContent = "";
   });
   el("s-base").addEventListener("change", function () {
-    state.global.base_filament = clamp(Math.round(Number(this.value) || 0), 0, 64);
+    state.global.base_filament = normBase(this.value, 0);
     updateSwatch(el("base-swatch"), state.global.base_filament);
     syncFollowRowsToGlobal();
+    pendingSave = false;
     el("status").textContent = "";
   });
 
   document.querySelectorAll(".qlink").forEach(function (btn) {
     btn.addEventListener("click", function () {
       if (context.readOnly) return;
-      state.global.depth_percent = clamp(Number(btn.dataset.depth) || 0, 0, 100);
-      refreshGlobalUI();
+      state.global.depth_percent = clamp(numOr(btn.dataset.depth, 15), 0, 100);
+      refreshGlobalUI(false);
+      pendingSave = false;
       el("status").textContent = "";
     });
   });
 
   el("save").addEventListener("click", function () {
+    pendingSave = true;
     if (host && host.saveConfig) host.saveConfig(buildPayload());
   });
   el("restore").addEventListener("click", function () {
+    pendingSave = false;
     if (host && host.restoreDefaults) host.restoreDefaults();
   });
 
   load((host && host.getConfig) ? host.getConfig() : DEFAULTS);
   if (host && host.onConfig) {
-    var first = true;
     host.onConfig(function (cfg) {
-      if (first) { first = false; return; }
       if (host.getContext) context = host.getContext();
       load(cfg);
-      el("status").textContent = T.saved;
+      if (pendingSave) {
+        pendingSave = false;
+        el("status").textContent = T.saved;
+      }
     });
   }
 })();
@@ -784,17 +942,33 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
 """
 
 
+_HOST_BRIDGE_RE = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
+_PLACEHOLDER_RE = re.compile(r"__PLUGIN_DEFAULTS__|__SCENE_DATA__|__HOST_BRIDGE__")
+
+
+def _safe_json_for_script(obj: Any) -> str:
+    """Serialize JSON safely for inline <script> injection."""
+    return (
+        json.dumps(obj, ensure_ascii=False)
+        .replace("<", "\\u003c")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
 def render_config_ui(
     defaults: dict[str, Any] | None = None,
     host_bridge: str = "orca",
     scene_data: dict[str, Any] | None = None,
 ) -> str:
     """Render the embedded HTML config panel bound to `window.<host_bridge>`."""
+    if not _HOST_BRIDGE_RE.match(host_bridge):
+        raise ValueError(f"Invalid host_bridge identifier: {host_bridge!r}")
     cfg = defaults if defaults is not None else DEFAULTS
     scene = scene_data if scene_data is not None else {"objects": [], "filaments": [], "language": ""}
-    return (
-        _CONFIG_UI_TEMPLATE
-        .replace("__PLUGIN_DEFAULTS__", json.dumps(cfg))
-        .replace("__SCENE_DATA__", json.dumps(scene).replace("<", "\\u003c"))
-        .replace("__HOST_BRIDGE__", host_bridge)
-    )
+    replacements = {
+        "__PLUGIN_DEFAULTS__": _safe_json_for_script(cfg),
+        "__SCENE_DATA__": _safe_json_for_script(scene),
+        "__HOST_BRIDGE__": host_bridge,
+    }
+    return _PLACEHOLDER_RE.sub(lambda m: replacements[m.group(0)], _CONFIG_UI_TEMPLATE)

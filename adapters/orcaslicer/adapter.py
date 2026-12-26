@@ -6,6 +6,8 @@ Clipper operations (zero external Python dependencies) and hooks `orca.slicing.S
 
 from __future__ import annotations
 
+import math
+import re
 from typing import Any
 
 import orca
@@ -73,6 +75,10 @@ class OrcaGeometryBackend:
                     op, obb = out[idx]
                     if bb_overlap(bb, obb):
                         res = op.union_ex(p)
+                        if len(res) == 0:
+                            out.pop(idx)
+                            merged_any = True
+                            break
                         if len(res) == 1:
                             out.pop(idx)
                             nbb = self.bbox(res[0])
@@ -80,6 +86,18 @@ class OrcaGeometryBackend:
                                 pending.append((res[0], nbb))
                             merged_any = True
                             break
+                        res_items = []
+                        for r in res:
+                            rbb = self.bbox(r)
+                            if rbb is not None:
+                                res_items.append((r, rbb))
+                        # Disjoint polygons with overlapping AABBs come back unchanged; keep searching.
+                        if len(res_items) == 2 and sorted([res_items[0][1], res_items[1][1]]) == sorted([bb, obb]):
+                            continue
+                        out.pop(idx)
+                        pending.extend(res_items)
+                        merged_any = True
+                        break
                 if not merged_any:
                     out.append((p, bb))
         return [x[0] for x in out]
@@ -157,6 +175,42 @@ class OrcaGeometryBackend:
         return self.union(out) if len(out) > 1 else out
 
 
+def _cfg_or(first: str | None, second: str | None) -> str | None:
+    return first if (first is not None and str(first).strip() != "") else second
+
+
+def _parse_nozzle_diameters(raw: str | None) -> list[float]:
+    if not raw:
+        return [0.4]
+    vals: list[float] = []
+    for tok in re.split(r"[,;\s]+", str(raw).strip()):
+        if not tok:
+            continue
+        try:
+            v = float(tok)
+            if math.isfinite(v) and v > 0.05:
+                vals.append(v)
+        except (ValueError, OverflowError):
+            pass
+    return vals if vals else [0.4]
+
+
+def _nozzle_for_fid(nozzles: list[float], fid: int) -> float:
+    idx = fid - 1
+    if 0 <= idx < len(nozzles):
+        return nozzles[idx]
+    return nozzles[0] if nozzles else 0.4
+
+
+def _poly_bbox_area(backend: OrcaGeometryBackend, polys: list[Any]) -> float:
+    total = 0.0
+    for p in polys:
+        bb = backend.bbox(p)
+        if bb is not None:
+            total += float(bb[2] - bb[0]) * float(bb[3] - bb[1])
+    return total
+
+
 def apply_orca_paint_depth(ctx: Any, cfg: dict[str, Any]) -> str:
     """Extract OrcaSlicer layer regions, run core V6 Paint Depth, and write results back."""
     obj = ctx.object
@@ -186,38 +240,74 @@ def apply_orca_paint_depth(ctx: Any, cfg: dict[str, Any]) -> str:
 
     backend = OrcaGeometryBackend()
     mm_to_scaled = 1.0 / float(orca.slicing.unscale(1))
-    nozzle_mm = parse_first_float(ctx.config_value("nozzle_diameter"), 0.4)
-    if nozzle_mm <= 0.05:
-        nozzle_mm = 0.4
-    default_lw = resolve_line_width_mm(ctx.config_value("line_width"), nozzle_mm, nozzle_mm * 1.05)
+    nozzles = _parse_nozzle_diameters(ctx.config_value("nozzle_diameter"))
+    default_lw_raw = _cfg_or(obj.config_value("line_width"), ctx.config_value("line_width"))
+    init_lw_raw = _cfg_or(
+        obj.config_value("initial_layer_line_width"),
+        ctx.config_value("initial_layer_line_width"),
+    )
+    default_lw = resolve_line_width_mm(default_lw_raw, nozzles[0], nozzles[0] * 1.05)
 
-    default_fid = next(iter(part_extruders)) if len(part_extruders) == 1 else 0
+    single_part_fid = next(iter(part_extruders)) if len(part_extruders) == 1 else 0
     layer_region_fids: list[list[int]] = []
     layer_region_stypes: list[list[Any]] = []
+    layer_region_orig_polys: list[list[list[Any]]] = []
     layer_inputs: list[LayerInput] = []
     all_fids: set[int] = set()
     active_fids: set[int] = set()
+    fid_bbox_area: dict[int, float] = {}
 
-    for layer in layers:
+    saw_region = False
+    top_n = 0
+    bot_n = 0
+
+    for z, layer in enumerate(layers):
         if ctx.cancelled():
             return "cancelled"
         ls = list(layer.lslices())
         reg_fids: list[int] = []
         reg_stypes: list[Any] = []
+        reg_orig_polys: list[list[Any]] = []
         wall_specs: list[WallLineSpec] = []
         cdict: dict[int, list[Any]] = {}
 
         for region in layer.regions():
-            fid_str = region.config_value("outer_wall_filament_id") or region.config_value("wall_filament")
-            fid = int(parse_first_float(fid_str, float(default_fid or 1)))
+            saw_region = True
+            fid = int(round(parse_first_float(region.config_value("outer_wall_filament_id"), 0.0)))
             if fid <= 0:
-                fid = default_fid or 1
+                fid = int(round(parse_first_float(region.config_value("wall_filament"), 0.0)))
+            if fid <= 0:
+                fid = single_part_fid or 1
             reg_fids.append(fid)
             all_fids.add(fid)
 
-            reg_lw = resolve_line_width_mm(region.config_value("line_width"), nozzle_mm, default_lw)
-            ext_w = resolve_line_width_mm(region.config_value("outer_wall_line_width"), nozzle_mm, reg_lw)
-            in_w = resolve_line_width_mm(region.config_value("inner_wall_line_width"), nozzle_mm, reg_lw)
+            # Read penetration & shell layer counts per PrintRegionConfig (not PrintObjectConfig).
+            top_shell = max(0, int(round(parse_first_float(region.config_value("top_shell_layers"), 4.0))))
+            top_val = int(round(parse_first_float(region.config_value("top_color_penetration_layers"), 0.0)))
+            reg_top = top_val if top_val > 0 else top_shell
+            if reg_top > top_n:
+                top_n = reg_top
+
+            bot_shell = max(0, int(round(parse_first_float(region.config_value("bottom_shell_layers"), 3.0))))
+            bot_val = int(round(parse_first_float(region.config_value("bottom_color_penetration_layers"), 0.0)))
+            reg_bot = bot_val if bot_val > 0 else bot_shell
+            if reg_bot > bot_n:
+                bot_n = reg_bot
+
+            noz = _nozzle_for_fid(nozzles, fid)
+            base_lw = resolve_line_width_mm(default_lw_raw, noz, noz * 1.05)
+            reg_lw = resolve_line_width_mm(region.config_value("line_width"), noz, base_lw)
+            if z == 0 and init_lw_raw:
+                init_lw = resolve_line_width_mm(init_lw_raw, noz, 0.0)
+                if init_lw > 0.0:
+                    ext_w = init_lw
+                    in_w = init_lw
+                else:
+                    ext_w = resolve_line_width_mm(region.config_value("outer_wall_line_width"), noz, reg_lw)
+                    in_w = resolve_line_width_mm(region.config_value("inner_wall_line_width"), noz, reg_lw)
+            else:
+                ext_w = resolve_line_width_mm(region.config_value("outer_wall_line_width"), noz, reg_lw)
+                in_w = resolve_line_width_mm(region.config_value("inner_wall_line_width"), noz, reg_lw)
             wall_specs.append(WallLineSpec(outer_wall_mm=ext_w, inner_wall_mm=in_w))
 
             surfs = region.slices.surfaces
@@ -226,10 +316,14 @@ def apply_orca_paint_depth(ctx: Any, cfg: dict[str, Any]) -> str:
             if surfs:
                 active_fids.add(fid)
                 ex_list = [s.expolygon for s in surfs]
+                reg_orig_polys.append(list(ex_list))
+                fid_bbox_area[fid] = fid_bbox_area.get(fid, 0.0) + _poly_bbox_area(backend, ex_list)
                 if fid in cdict:
                     cdict[fid].extend(ex_list)
                 else:
                     cdict[fid] = ex_list
+            else:
+                reg_orig_polys.append([])
 
         for fid, plist in list(cdict.items()):
             if len(plist) > 1:
@@ -237,6 +331,7 @@ def apply_orca_paint_depth(ctx: Any, cfg: dict[str, Any]) -> str:
 
         layer_region_fids.append(reg_fids)
         layer_region_stypes.append(reg_stypes)
+        layer_region_orig_polys.append(reg_orig_polys)
         layer_inputs.append(
             LayerInput(
                 slice_z_mm=float(layer.slice_z),
@@ -247,8 +342,18 @@ def apply_orca_paint_depth(ctx: Any, cfg: dict[str, Any]) -> str:
             )
         )
 
-    top_n = max(0, int(round(parse_first_float(obj.config_value("top_color_penetration_layers"), 5.0))))
-    bot_n = max(0, int(round(parse_first_float(obj.config_value("bottom_color_penetration_layers"), 3.0))))
+    if not saw_region:
+        top_n = 4
+        bot_n = 3
+
+    region_owner_fids = sorted(part_extruders, key=lambda f: (-fid_bbox_area.get(f, 0.0), f))
+    if len(part_extruders) == 1:
+        default_fid = single_part_fid
+    elif region_owner_fids:
+        active_owners = [f for f in region_owner_fids if f in all_fids]
+        default_fid = active_owners[0] if active_owners else region_owner_fids[0]
+    else:
+        default_fid = 0
 
     obj_input = SlicerObjectInput(
         name=model_obj.name or "",
@@ -262,26 +367,62 @@ def apply_orca_paint_depth(ctx: Any, cfg: dict[str, Any]) -> str:
         default_line_width_mm=default_lw,
         interlocking_beam=False,
         is_mm_painted=True,
+        region_owner_fids=region_owner_fids,
     )
 
     result = run_paint_depth(obj_input, backend, cfg, is_cancelled=ctx.cancelled)
     if result.cancelled or not result.applied:
         return result.message
 
+    base_fid = result.base_fid
     for z in range(num_layers):
         if not result.layers_modified[z]:
             continue
         layer = layers[z]
         regions = layer.regions()
-        written_fids: set[int] = set()
+        fids_z = layer_region_fids[z]
+        stypes_z = layer_region_stypes[z]
+        orig_z = layer_region_orig_polys[z]
+
+        # Identify primary base region (largest original bbox area, or first region with base_fid).
+        base_r_indices = [r_idx for r_idx, fid in enumerate(fids_z) if fid == base_fid]
+        primary_base_r_idx = -1
+        if base_r_indices:
+            best_area = -1.0
+            for r_idx in base_r_indices:
+                area = _poly_bbox_area(backend, orig_z[r_idx])
+                if area > best_area:
+                    best_area = area
+                    primary_base_r_idx = r_idx
+
+        target_base = result.color_polys[z].get(base_fid, [])
+        base_kept_by_r: dict[int, list[Any]] = {}
+        all_kept_base: list[Any] = []
+        for r_idx in base_r_indices:
+            kept = backend.intersect(orig_z[r_idx], target_base) if (orig_z[r_idx] and target_base) else []
+            base_kept_by_r[r_idx] = kept
+            if kept:
+                all_kept_base.extend(kept)
+        if target_base:
+            union_kept = backend.union(all_kept_base) if len(all_kept_base) > 1 else all_kept_base
+            gained_base = backend.diff(target_base, union_kept) if union_kept else list(target_base)
+        else:
+            gained_base = []
+
         for r_idx, region in enumerate(regions):
-            fid = layer_region_fids[z][r_idx]
-            st = layer_region_stypes[z][r_idx]
-            if fid in written_fids:
-                region.slices.clear()
-                continue
-            written_fids.add(fid)
-            new_polys = result.color_polys[z].get(fid, [])
+            fid = fids_z[r_idx]
+            st = stypes_z[r_idx]
+            if fid == base_fid:
+                new_polys = list(base_kept_by_r[r_idx])
+                if r_idx == primary_base_r_idx and gained_base:
+                    new_polys = backend.union(new_polys + gained_base) if new_polys else list(gained_base)
+            else:
+                target_fid = result.color_polys[z].get(fid, [])
+                new_polys = (
+                    backend.intersect(orig_z[r_idx], target_fid)
+                    if (orig_z[r_idx] and target_fid)
+                    else []
+                )
             if new_polys:
                 region.slices.set(new_polys, st)
             else:
@@ -331,7 +472,7 @@ def _collect_orca_scene_data() -> dict[str, Any]:
                 names = list(bundle.current_filament_preset_names())
             except Exception:
                 pass
-            cols = [c.strip() for c in cols_raw.split(";") if c.strip()] if cols_raw else []
+            cols = [c.strip() for c in cols_raw.split(";")] if cols_raw else []
             types = [t.strip() for t in types_raw.split(";")] if types_raw else []
             count = max(len(cols), len(names), len(types))
             for i in range(count):

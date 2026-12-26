@@ -1,7 +1,19 @@
 """Slicer-agnostic Paint Depth core engine (V6 algorithm)."""
 
-from .algorithm import K_MAX_PAINT_SMOOTH_LAYERS, PaintDepthResult, run_paint_depth
+from .algorithm import PaintDepthResult, run_paint_depth
 from .backend import (
+    K_MAX_PAINT_SMOOTH_LAYERS,
+    K_PAINT_FULL_TERM_ASPECT,
+    K_PAINT_FULL_TERM_MIN_LAYERS,
+    K_PAINT_INSET_BRIDGE_MM,
+    K_PAINT_JUMP_NOISE_MM,
+    K_PAINT_RIM_EPS_MM,
+    K_PAINT_SEAM_EPS_MM,
+    K_PAINT_SEARCH_TOL_MM,
+    K_PAINT_SIDE_SMOOTH_ASPECT,
+    K_PAINT_SIDE_SMOOTH_MIN_LAYERS,
+    K_PAINT_TOUCH_EPS_MM,
+    K_PAINT_WALL_MARGIN_MM,
     GeometryBackend,
     LayerInput,
     SlicerObjectInput,
@@ -11,6 +23,8 @@ from .backend import (
 )
 from .config import (
     DEFAULTS,
+    K_PAINT_MAX_WALL_LINES,
+    K_PAINT_MIN_WALL_LINES,
     normalize_min_walls,
     parse_bool,
     parse_config,
@@ -23,6 +37,19 @@ from .ui_html import render_config_ui
 __all__ = [
     "DEFAULTS",
     "K_MAX_PAINT_SMOOTH_LAYERS",
+    "K_PAINT_MIN_WALL_LINES",
+    "K_PAINT_MAX_WALL_LINES",
+    "K_PAINT_WALL_MARGIN_MM",
+    "K_PAINT_SEARCH_TOL_MM",
+    "K_PAINT_RIM_EPS_MM",
+    "K_PAINT_JUMP_NOISE_MM",
+    "K_PAINT_TOUCH_EPS_MM",
+    "K_PAINT_SEAM_EPS_MM",
+    "K_PAINT_INSET_BRIDGE_MM",
+    "K_PAINT_FULL_TERM_ASPECT",
+    "K_PAINT_FULL_TERM_MIN_LAYERS",
+    "K_PAINT_SIDE_SMOOTH_ASPECT",
+    "K_PAINT_SIDE_SMOOTH_MIN_LAYERS",
     "GeometryBackend",
     "LayerInput",
     "SlicerObjectInput",

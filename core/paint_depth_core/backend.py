@@ -13,7 +13,21 @@ from __future__ import annotations
 import math
 from typing import Any, Protocol
 
-from .config import normalize_min_walls
+from .config import K_PAINT_MAX_WALL_LINES, K_PAINT_MIN_WALL_LINES, normalize_min_walls
+
+# Unified V6 Paint Depth constants (matching C++ V6 implementation).
+K_MAX_PAINT_SMOOTH_LAYERS = 32
+K_PAINT_WALL_MARGIN_MM = 0.02
+K_PAINT_SEARCH_TOL_MM = 0.02
+K_PAINT_RIM_EPS_MM = 0.20
+K_PAINT_JUMP_NOISE_MM = 0.22
+K_PAINT_TOUCH_EPS_MM = 0.25
+K_PAINT_SEAM_EPS_MM = 0.15
+K_PAINT_INSET_BRIDGE_MM = 1.80
+K_PAINT_FULL_TERM_ASPECT = 0.40
+K_PAINT_FULL_TERM_MIN_LAYERS = 3
+K_PAINT_SIDE_SMOOTH_ASPECT = 0.60
+K_PAINT_SIDE_SMOOTH_MIN_LAYERS = 4
 
 BBox = tuple[int, int, int, int]
 
@@ -87,6 +101,7 @@ class SlicerObjectInput:
         "default_line_width_mm",
         "interlocking_beam",
         "is_mm_painted",
+        "region_owner_fids",
     )
 
     def __init__(
@@ -97,11 +112,12 @@ class SlicerObjectInput:
         all_fids: set[int],
         active_fids: set[int],
         default_fid: int,
-        top_penetration_layers: int = 5,
+        top_penetration_layers: int = 4,
         bottom_penetration_layers: int = 3,
         default_line_width_mm: float = 0.42,
         interlocking_beam: bool = False,
         is_mm_painted: bool = True,
+        region_owner_fids: list[int] | None = None,
     ) -> None:
         self.name = name
         self.mm_to_scaled = mm_to_scaled
@@ -114,6 +130,7 @@ class SlicerObjectInput:
         self.default_line_width_mm = default_line_width_mm
         self.interlocking_beam = interlocking_beam
         self.is_mm_painted = is_mm_painted
+        self.region_owner_fids = list(region_owner_fids) if region_owner_fids is not None else []
 
 
 def bb_overlap(a: BBox, b: BBox) -> bool:
@@ -215,7 +232,7 @@ def compute_layer_wall_metrics(
         in_w = max(0.05, float(spec.inner_wall_mm))
         ext_s = max(0.05, ext_w - overlap_term)
         in_s = max(0.05, in_w - overlap_term)
-        strip_mm = ext_w + ext_s + float(min_walls - 2) * in_s + 0.02
+        strip_mm = ext_w + ext_s + float(min_walls - 2) * in_s + K_PAINT_WALL_MARGIN_MM
         core_r_mm = 0.5 * (ext_w + ext_s)
         if strip_mm > max_strip_mm:
             max_strip_mm = strip_mm
@@ -225,7 +242,7 @@ def compute_layer_wall_metrics(
     if max_strip_mm <= 0.0:
         lw = max(0.05, float(default_line_width_mm))
         ext_s = max(0.05, lw - overlap_term)
-        max_strip_mm = lw + ext_s + float(min_walls - 2) * ext_s + 0.02
+        max_strip_mm = lw + ext_s + float(min_walls - 2) * ext_s + K_PAINT_WALL_MARGIN_MM
         max_core_r_mm = 0.5 * (lw + ext_s)
 
     return (int(round(max_strip_mm * mm_to_scaled)), int(round(max_core_r_mm * mm_to_scaled)))

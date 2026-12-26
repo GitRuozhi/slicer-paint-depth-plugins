@@ -16,10 +16,10 @@ Official OrcaSlicer 2.5.4+ ships an embedded Python 3.12 runtime and the `orca.s
 4. Click **Plugin Configuration** to configure:
    - **Global 4 options** (minimalist native layout, auto ZH/EN, Light/Dark themes, dependent options auto-hidden at `100%`):
      - **Paint depth (%)**: quick buttons `15%` / `0%` / `100%` + slider & input (`15%` recommended general-purpose, `0%` for translucent/transparent filament, `100%` disabled).
-     - **Paint minimum wall lines**: positive even integer `>= 2` (`2` = 1 closed loop).
+     - **Paint minimum wall lines**: even integer in `[2, 100]` (`2` = 1 closed loop).
      - **Smooth paint depth transition**: dual-curve Z-smoothing capped at `32` layers.
      - **Paint base filament**: live filament dropdown with color swatches (`0` follows object default; `k >= 1` forces slot `k` as interior core when slot `k` already exists on the object).
-   - **Direct per-object list**: automatically lists every object on the current plate — edit any value on a row directly to override that object (no checkboxes or text syntax required), and click `↺` to revert back to global.
+   - **Direct per-object list**: automatically lists every object on the current plate — edit any value on a row directly to override that object (stored as exact-key `object_overrides_map` preserving case and special characters, with legacy `object_overrides` text still supported), and click `↺` to revert back to global.
 
 ## Known Limitation vs Native C++ PR
 - OrcaSlicer's `posSlice` API can rewrite `LayerRegion` slices on regions that already exist for the object, but cannot create a brand-new `LayerRegion` for a filament slot that never appeared anywhere on that object. For unpainted slots, either paint a tiny dot with that slot or use the native C++ feature PR.

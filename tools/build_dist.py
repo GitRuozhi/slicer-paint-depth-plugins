@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import argparse
 import ast
-import re
+import json
 import sys
 import tomllib
 import zipfile
@@ -29,97 +29,106 @@ CORE_MODULE_ORDER = [
     "ui_html.py",
 ]
 
-# Lines stripped from individual modules because they are hoisted or internal imports.
-_INTERNAL_IMPORT_RE = re.compile(
-    r"^\s*from\s+(?:\.\w*|paint_depth_core(?:\.\w+)?)\s+import\b"
-)
-_FUTURE_IMPORT_RE = re.compile(r"^\s*from\s+__future__\s+import\b")
-_STDLIB_IMPORT_RE = re.compile(
-    r"^\s*(?:import\s+(?:json|math|re|orca)\b|from\s+(?:dataclasses|typing)\s+import\b)"
-)
+
+def _toml_escape(value: str) -> str:
+    """Format a Python string as a valid TOML basic string literal."""
+    return json.dumps(str(value), ensure_ascii=False)
 
 
-def _strip_module_source(text: str, module_label: str) -> tuple[list[str], str]:
-    """Strip module docstring/internal imports, returning (hoisted_imports, body)."""
+def _strip_module_source(text: str, module_label: str) -> tuple[list[tuple[str, str, str | None]], str]:
+    """Use AST to strip module docstring & top-level imports without touching strings/functions.
+
+    Returns `(hoisted_imports, body)` where each hoisted entry is:
+      - `("import", module_name, asname_or_none)`
+      - `("from", module_name, "name" | "name as asname")`
+    """
     tree = ast.parse(text, filename=module_label)
     lines = text.splitlines()
 
-    # Remove module-level docstring lines if present.
-    doc_end = 0
-    if (
-        tree.body
-        and isinstance(tree.body[0], ast.Expr)
-        and isinstance(tree.body[0].value, ast.Constant)
-        and isinstance(tree.body[0].value.value, str)
-    ):
-        doc_end = tree.body[0].end_lineno or 0
+    skip_ranges: list[tuple[int, int]] = []
+    hoisted: list[tuple[str, str, str | None]] = []
 
-    hoisted: list[str] = []
-    out_lines: list[str] = []
-    i = doc_end
-    n = len(lines)
-    while i < n:
-        ln = lines[i]
-        if _FUTURE_IMPORT_RE.match(ln):
-            i += 1
+    for idx, node in enumerate(tree.body):
+        # Module-level docstring.
+        if (
+            idx == 0
+            and isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        ):
+            skip_ranges.append((node.lineno, node.end_lineno or node.lineno))
             continue
-        if _INTERNAL_IMPORT_RE.match(ln):
-            # Skip multi-line parenthesized internal imports cleanly.
-            if "(" in ln and ")" not in ln:
-                while i < n and ")" not in lines[i]:
-                    i += 1
-            i += 1
-            continue
-        if _STDLIB_IMPORT_RE.match(ln):
-            hoisted.append(ln.strip())
-            i += 1
-            continue
-        out_lines.append(ln)
-        i += 1
 
+        if isinstance(node, ast.ImportFrom):
+            skip_ranges.append((node.lineno, node.end_lineno or node.lineno))
+            if node.module == "__future__":
+                continue
+            if node.level > 0:
+                continue
+            mod = node.module or ""
+            if mod == "paint_depth_core" or mod.startswith("paint_depth_core."):
+                continue
+            for alias in node.names:
+                item = f"{alias.name} as {alias.asname}" if alias.asname else alias.name
+                hoisted.append(("from", mod, item))
+            continue
+
+        if isinstance(node, ast.Import):
+            skip_ranges.append((node.lineno, node.end_lineno or node.lineno))
+            for alias in node.names:
+                if alias.name == "paint_depth_core" or alias.name.startswith("paint_depth_core."):
+                    continue
+                hoisted.append(("import", alias.name, alias.asname))
+            continue
+
+    skip_lines: set[int] = set()
+    for start, end in skip_ranges:
+        skip_lines.update(range(start, end + 1))
+
+    out_lines = [ln for lineno, ln in enumerate(lines, start=1) if lineno not in skip_lines]
     body = "\n".join(out_lines).strip()
     return hoisted, body
 
 
-def _merge_imports(import_lines: list[str]) -> str:
-    """Deduplicate and merge top-level `import` / `from ... import ...` lines."""
+def _merge_imports(imports: list[tuple[str, str, str | None]]) -> str:
+    """Deduplicate and merge hoisted top-level AST import entries."""
     plain_imports: set[str] = set()
     from_imports: dict[str, set[str]] = {}
-    for ln in import_lines:
-        if ln.startswith("import "):
-            plain_imports.add(ln)
-        elif ln.startswith("from "):
-            mod, names = ln.split(" import ", 1)
-            from_imports.setdefault(mod, set()).update(
-                p.strip() for p in names.split(",") if p.strip()
-            )
+    for kind, mod, detail in imports:
+        if kind == "import":
+            stmt = f"import {mod} as {detail}" if detail else f"import {mod}"
+            plain_imports.add(stmt)
+        else:
+            assert detail is not None
+            from_imports.setdefault(mod, set()).add(detail)
 
     ordered: list[str] = ["from __future__ import annotations", ""]
-    stdlib_plain = sorted(x for x in plain_imports if x != "import orca")
+    stdlib_plain = sorted(x for x in plain_imports if x != "import orca" and not x.startswith("import orca "))
     ordered.extend(stdlib_plain)
     for mod in sorted(from_imports):
         names = ", ".join(sorted(from_imports[mod]))
-        ordered.append(f"{mod} import {names}")
-    if "import orca" in plain_imports:
+        ordered.append(f"from {mod} import {names}")
+    orca_plain = sorted(x for x in plain_imports if x == "import orca" or x.startswith("import orca "))
+    if orca_plain:
         ordered.append("")
-        ordered.append("import orca")
+        ordered.extend(orca_plain)
     return "\n".join(ordered)
 
 
-def build_orcaslicer() -> Path:
+def build_orcaslicer(out_dir: Path | None = None) -> Path:
     meta_path = ADAPTERS_DIR / "orcaslicer" / "plugin_meta.toml"
     meta = tomllib.loads(meta_path.read_text(encoding="utf-8"))["plugin"]
 
     header = "\n".join(
         [
             "# /// script",
-            f'# requires-python = "{meta["requires_python"]}"',
+            f'# requires-python = {_toml_escape(meta["requires_python"])}',
             "#",
             "# [tool.orcaslicer.plugin]",
-            f'# name = "{meta["name"]}"',
-            f'# description = "{meta["description"]}"',
-            f'# author = "{meta["author"]}"',
-            f'# version = "{meta["version"]}"',
+            f'# name = {_toml_escape(meta["name"])}',
+            f'# description = {_toml_escape(meta["description"])}',
+            f'# author = {_toml_escape(meta["author"])}',
+            f'# version = {_toml_escape(meta["version"])}',
             "# ///",
             '"""Multi-Color Paint Depth — Standalone OrcaSlicer 2.5+ SlicingPipeline Plugin.',
             "",
@@ -132,7 +141,7 @@ def build_orcaslicer() -> Path:
         ]
     )
 
-    all_imports: list[str] = []
+    all_imports: list[tuple[str, str, str | None]] = []
     sections: list[str] = []
 
     for fname in CORE_MODULE_ORDER:
@@ -155,14 +164,14 @@ def build_orcaslicer() -> Path:
     # Syntax-validate bundled source before writing.
     ast.parse(bundled, filename="dist/orcaslicer/paint_depth.py")
 
-    out_dir = DIST_DIR / "orcaslicer"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_py = out_dir / "paint_depth.py"
+    target_dir = out_dir if out_dir is not None else (DIST_DIR / "orcaslicer")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    out_py = target_dir / "paint_depth.py"
     out_py.write_text(bundled, encoding="utf-8", newline="\n")
-    out_cloud_py = out_dir / "paint_depth_any.py"
+    out_cloud_py = target_dir / "paint_depth_any.py"
     out_cloud_py.write_text(bundled, encoding="utf-8", newline="\n")
 
-    zip_path = out_dir / f'orcaslicer-paint-depth-v{meta["version"]}.zip'
+    zip_path = target_dir / f'orcaslicer-paint-depth-v{meta["version"]}.zip'
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.write(out_py, arcname="paint_depth.py")
         zf.write(ADAPTERS_DIR / "orcaslicer" / "README.md", arcname="README.md")
