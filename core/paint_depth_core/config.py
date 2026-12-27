@@ -1,4 +1,13 @@
-"""Configuration parsing, normalization, and per-object override resolution.
+"""Configuration parsing, normalization, and hierarchical per-filament / per-object resolution.
+
+Resolution chain:
+  1. Global 4 options (`depth_percent`, `min_walls`, `smooth_transition`, `base_filament`)
+  2. Optional Global per-filament table (`per_filament_enabled` + `filament_overrides[slot]`),
+     where each slot row has `follow_global`, `depth_percent`, `min_walls`.
+  3. Optional Per-object table (`object_overrides_map[obj_name]`), where each object row has:
+       - `follow_global` (controls object's base depth/walls/smooth/base)
+       - `per_filament_enabled` (reveals per-filament sub-rows under that object)
+       - `filament_overrides[slot]` with `follow_prev`, `depth_percent`, `min_walls`.
 
 Completely slicer-agnostic (Python 3.12 stdlib only).
 """
@@ -18,7 +27,8 @@ DEFAULTS: dict[str, Any] = {
     "min_walls": 2,
     "smooth_transition": True,
     "base_filament": 0,
-    "filament_depth_overrides": {},
+    "per_filament_enabled": False,
+    "filament_overrides": {},
     "object_overrides": "",
     "object_overrides_map": {},
 }
@@ -50,70 +60,72 @@ def parse_bool(val: Any, default: bool = False) -> bool:
     return default
 
 
-def _sanitize_filament_depth_overrides(raw: Any) -> dict[str, float]:
-    """Validate a per-filament depth map `{slot_str: depth_percent}` (1-based slots)."""
+def _parse_slot_key(k: Any) -> str | None:
+    if isinstance(k, bool):
+        return None
+    if isinstance(k, int):
+        slot = k
+    elif isinstance(k, str):
+        ks = k.strip()
+        if not ks.isdigit():
+            return None
+        slot = int(ks)
+    else:
+        return None
+    return str(slot) if slot > 0 else None
+
+
+def _sanitize_filament_entry(raw: Any, follow_key: str) -> dict[str, Any]:
+    """Validate one filament override row `{follow_key, depth_percent?, min_walls?}`."""
     if not isinstance(raw, dict):
+        # Legacy shorthand: bare numeric depth_percent
+        if not isinstance(raw, bool):
+            try:
+                f = float(raw)
+                if math.isfinite(f):
+                    return {follow_key: False, "depth_percent": max(0.0, min(100.0, f))}
+            except (TypeError, ValueError, OverflowError):
+                pass
         return {}
-    out: dict[str, float] = {}
-    for k, v in raw.items():
-        if isinstance(k, bool):
-            continue
-        if isinstance(k, int):
-            slot = k
-        elif isinstance(k, str):
-            ks = k.strip()
-            if not ks.isdigit():
-                continue
-            slot = int(ks)
-        else:
-            continue
-        if slot <= 0:
-            continue
-        if isinstance(v, bool):
-            continue
-        try:
-            f = float(v)
-        except (TypeError, ValueError, OverflowError):
-            continue
-        if math.isfinite(f):
-            out[str(slot)] = max(0.0, min(100.0, f))
+
+    follow = parse_bool(raw.get(follow_key, False), False)
+    out: dict[str, Any] = {follow_key: follow}
+    if "depth_percent" in raw:
+        v = raw["depth_percent"]
+        if not isinstance(v, bool):
+            try:
+                f = float(v)
+                if math.isfinite(f):
+                    out["depth_percent"] = max(0.0, min(100.0, f))
+            except (TypeError, ValueError, OverflowError):
+                pass
+    if "min_walls" in raw:
+        v = raw["min_walls"]
+        if not isinstance(v, bool):
+            try:
+                f = float(v)
+                if math.isfinite(f):
+                    out["min_walls"] = normalize_min_walls(int(round(f)))
+            except (TypeError, ValueError, OverflowError):
+                pass
     return out
 
 
-def get_effective_filament_depth(cfg: dict[str, Any], fid: int) -> float:
-    """Resolve effective depth_percent (0..100) for 1-based filament slot `fid`."""
-    ov = cfg.get("filament_depth_overrides")
-    if isinstance(ov, dict) and fid > 0:
-        val = ov.get(str(fid))
-        if val is None:
-            val = ov.get(fid)
-        if val is not None and not isinstance(val, bool):
-            try:
-                f = float(val)
-                if math.isfinite(f):
-                    return max(0.0, min(100.0, f))
-            except (TypeError, ValueError, OverflowError):
-                pass
-    return max(0.0, min(100.0, float(cfg.get("depth_percent", DEFAULTS["depth_percent"]))))
-
-
-def has_any_active_paint_depth(cfg: dict[str, Any], fids: Iterable[int] | None = None) -> bool:
-    """Return True if global depth or any applicable per-filament depth is < 100%."""
-    if fids is not None:
-        return any(get_effective_filament_depth(cfg, int(f)) < 100.0 for f in fids)
-    if float(cfg.get("depth_percent", DEFAULTS["depth_percent"])) < 100.0:
-        return True
-    ov = cfg.get("filament_depth_overrides")
-    if isinstance(ov, dict):
-        for v in ov.values():
-            if not isinstance(v, bool):
-                try:
-                    f = float(v)
-                    if math.isfinite(f) and f < 100.0:
-                        return True
-                except (TypeError, ValueError, OverflowError):
-                    pass
-    return False
+def _sanitize_filament_overrides(raw: Any, follow_key: str) -> dict[str, dict[str, Any]]:
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for k, v in raw.items():
+        sk = _parse_slot_key(k)
+        if sk is None:
+            continue
+        entry = _sanitize_filament_entry(v, follow_key)
+        if not entry:
+            continue
+        # Only store active custom overrides (follow == False) with at least one param or explicit flag
+        if not entry.get(follow_key, True):
+            out[sk] = entry
+    return out
 
 
 def _sanitize_override_entry(raw: Any) -> dict[str, Any]:
@@ -121,6 +133,8 @@ def _sanitize_override_entry(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         return {}
     out: dict[str, Any] = {}
+    if "follow_global" in raw:
+        out["follow_global"] = parse_bool(raw["follow_global"], False)
     if "depth_percent" in raw:
         v = raw["depth_percent"]
         if not isinstance(v, bool):
@@ -150,7 +164,84 @@ def _sanitize_override_entry(raw: Any) -> dict[str, Any]:
                     out["base_filament"] = max(0, int(round(f)))
             except (TypeError, ValueError, OverflowError):
                 pass
+    if "per_filament_enabled" in raw:
+        out["per_filament_enabled"] = parse_bool(raw["per_filament_enabled"], False)
+    if "filament_overrides" in raw:
+        sub = _sanitize_filament_overrides(raw["filament_overrides"], "follow_prev")
+        if sub:
+            out["filament_overrides"] = sub
     return out
+
+
+def get_effective_filament_params(cfg: dict[str, Any], fid: int) -> tuple[float, int]:
+    """Resolve effective `(depth_percent, min_walls)` for 1-based filament slot `fid`."""
+    base_depth = max(0.0, min(100.0, float(cfg.get("depth_percent", DEFAULTS["depth_percent"]))))
+    base_walls = normalize_min_walls(int(cfg.get("min_walls", DEFAULTS["min_walls"])))
+
+    if not cfg.get("per_filament_enabled", False) or fid <= 0:
+        return (base_depth, base_walls)
+
+    ov = cfg.get("filament_overrides")
+    if isinstance(ov, dict):
+        entry = ov.get(str(fid))
+        if entry is None:
+            entry = ov.get(fid)
+        if isinstance(entry, dict):
+            # Support both global ("follow_global") and resolved/object ("follow_prev") keys
+            if not entry.get("follow_global", False) and not entry.get("follow_prev", False):
+                d = base_depth
+                w = base_walls
+                if "depth_percent" in entry and not isinstance(entry["depth_percent"], bool):
+                    try:
+                        f = float(entry["depth_percent"])
+                        if math.isfinite(f):
+                            d = max(0.0, min(100.0, f))
+                    except (TypeError, ValueError, OverflowError):
+                        pass
+                if "min_walls" in entry and not isinstance(entry["min_walls"], bool):
+                    try:
+                        f = float(entry["min_walls"])
+                        if math.isfinite(f):
+                            w = normalize_min_walls(int(round(f)))
+                    except (TypeError, ValueError, OverflowError):
+                        pass
+                return (d, w)
+    return (base_depth, base_walls)
+
+
+def get_effective_filament_depth(cfg: dict[str, Any], fid: int) -> float:
+    """Resolve effective `depth_percent` (0..100) for 1-based filament slot `fid`."""
+    return get_effective_filament_params(cfg, fid)[0]
+
+
+def get_effective_filament_min_walls(cfg: dict[str, Any], fid: int) -> int:
+    """Resolve effective `min_walls` (even in [2, 100]) for 1-based filament slot `fid`."""
+    return get_effective_filament_params(cfg, fid)[1]
+
+
+def has_any_active_paint_depth(cfg: dict[str, Any], fids: Iterable[int] | None = None) -> bool:
+    """Return True if global depth or any enabled per-filament depth is < 100%."""
+    if fids is not None:
+        return any(get_effective_filament_depth(cfg, int(f)) < 100.0 for f in fids)
+    if float(cfg.get("depth_percent", DEFAULTS["depth_percent"])) < 100.0:
+        return True
+    if cfg.get("per_filament_enabled", False):
+        ov = cfg.get("filament_overrides")
+        if isinstance(ov, dict):
+            for entry in ov.values():
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get("follow_global", False) or entry.get("follow_prev", False):
+                    continue
+                v = entry.get("depth_percent")
+                if v is not None and not isinstance(v, bool):
+                    try:
+                        f = float(v)
+                        if math.isfinite(f) and f < 100.0:
+                            return True
+                    except (TypeError, ValueError, OverflowError):
+                        pass
+    return False
 
 
 def parse_config(raw_json: str | dict[str, Any] | None) -> dict[str, Any]:
@@ -208,32 +299,31 @@ def parse_config(raw_json: str | dict[str, Any] | None) -> dict[str, Any]:
             if cleaned:
                 overrides_map[k] = cleaned
 
-    filament_depths = _sanitize_filament_depth_overrides(
-        src.get("filament_depth_overrides", DEFAULTS["filament_depth_overrides"])
-    )
+    per_fil_enabled = parse_bool(src.get("per_filament_enabled", DEFAULTS["per_filament_enabled"]), False)
+    fil_ov = _sanitize_filament_overrides(src.get("filament_overrides", {}), "follow_global")
+
+    # Backward compatibility with v1.2.0-beta.1 `filament_depth_overrides`
+    if not fil_ov and isinstance(src.get("filament_depth_overrides"), dict):
+        legacy_fil = _sanitize_filament_overrides(src["filament_depth_overrides"], "follow_global")
+        if legacy_fil:
+            fil_ov = legacy_fil
+            if "per_filament_enabled" not in src:
+                per_fil_enabled = True
 
     return {
         "depth_percent": _f("depth_percent", 0.0, 100.0),
         "min_walls": normalize_min_walls(_i("min_walls", K_PAINT_MIN_WALL_LINES, K_PAINT_MAX_WALL_LINES)),
         "smooth_transition": parse_bool(src.get("smooth_transition", DEFAULTS["smooth_transition"]), True),
         "base_filament": _i("base_filament", 0, None),
-        "filament_depth_overrides": filament_depths,
+        "per_filament_enabled": per_fil_enabled,
+        "filament_overrides": fil_ov,
         "object_overrides": overrides_raw,
         "object_overrides_map": overrides_map,
     }
 
 
 def resolve_object_config(base_cfg: dict[str, Any], object_name: str) -> dict[str, Any]:
-    """Apply per-object overrides for `object_name`.
-
-    Checks legacy text `object_overrides` (wildcards/comments/older configs) first:
-        Head_100pct: depth=100
-        Body_0pct: depth=0, walls=2, smooth=1, base=2
-        Sample_*: depth=10, walls=4
-
-    Then applies structured exact-match `object_overrides_map[object_name]` (primary
-    lookup; preserves exact case and special characters such as `:`, `#`, `*`, newlines).
-    """
+    """Resolve effective config for `object_name` across Global -> Global Filament Table -> Object -> Object Sub-rows."""
     if not object_name:
         return base_cfg
 
@@ -244,8 +334,16 @@ def resolve_object_config(base_cfg: dict[str, Any], object_name: str) -> dict[st
         return base_cfg
 
     resolved = dict(base_cfg)
-    if isinstance(resolved.get("filament_depth_overrides"), dict):
-        resolved["filament_depth_overrides"] = dict(resolved["filament_depth_overrides"])
+    global_per_fil = bool(base_cfg.get("per_filament_enabled", False))
+    global_fil_ov: dict[str, dict[str, Any]] = {}
+    if global_per_fil and isinstance(base_cfg.get("filament_overrides"), dict):
+        for sk, ent in base_cfg["filament_overrides"].items():
+            if isinstance(ent, dict) and not ent.get("follow_global", False):
+                global_fil_ov[str(sk)] = dict(ent)
+
+    resolved["per_filament_enabled"] = global_per_fil
+    resolved["filament_overrides"] = {k: dict(v) for k, v in global_fil_ov.items()}
+
     explicit_depth_set = False
     if raw:
         obj_lower = object_name.strip().lower()
@@ -284,16 +382,40 @@ def resolve_object_config(base_cfg: dict[str, Any], object_name: str) -> dict[st
                 except (ValueError, OverflowError):
                     pass
 
+    obj_per_fil = False
     if isinstance(exact_entry, dict):
         cleaned = _sanitize_override_entry(exact_entry)
-        if "depth_percent" in cleaned:
-            explicit_depth_set = True
-        resolved.update(cleaned)
+        # Backward compatibility: legacy entries without `follow_global` mean custom object override (False)
+        obj_follow_global = cleaned.get("follow_global", False)
+        if not obj_follow_global:
+            for field in ("depth_percent", "min_walls", "smooth_transition", "base_filament"):
+                if field in cleaned:
+                    resolved[field] = cleaned[field]
+            if "depth_percent" in cleaned:
+                explicit_depth_set = True
 
-    # Explicitly setting an object override to 100% disables Paint Depth on that object
-    # even if global per-filament depth overrides are active.
-    if explicit_depth_set and float(resolved.get("depth_percent", 100.0)) >= 100.0:
-        resolved["filament_depth_overrides"] = {}
+        obj_per_fil = bool(cleaned.get("per_filament_enabled", False))
+        if obj_per_fil:
+            # Start from front-table custom overrides (slots with `follow_prev=True` inherit them,
+            # or fall back to this object's base depth/walls if not overridden in front table).
+            merged_fil = {k: dict(v) for k, v in global_fil_ov.items()}
+            sub_ov = cleaned.get("filament_overrides")
+            if isinstance(sub_ov, dict):
+                for sk, ent in sub_ov.items():
+                    if isinstance(ent, dict) and not ent.get("follow_prev", False):
+                        merged_fil[str(sk)] = {
+                            "follow_global": False,
+                            "depth_percent": ent.get("depth_percent", resolved["depth_percent"]),
+                            "min_walls": ent.get("min_walls", resolved["min_walls"]),
+                        }
+            resolved["per_filament_enabled"] = bool(merged_fil)
+            resolved["filament_overrides"] = merged_fil
+
+    # If an object explicitly disables Paint Depth via depth=100% AND did not enable
+    # its own per-filament overrides, disable Paint Depth completely on this object.
+    if not obj_per_fil and explicit_depth_set and float(resolved.get("depth_percent", 100.0)) >= 100.0:
+        resolved["per_filament_enabled"] = False
+        resolved["filament_overrides"] = {}
 
     return resolved
 
