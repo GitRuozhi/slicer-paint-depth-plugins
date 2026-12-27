@@ -4,11 +4,11 @@
 
 # Slicer Paint Depth Plugins · 多色切片「涂色深度」全平台插件仓库
 
-Slicer-agnostic plugin bringing **Multi-Color Paint Depth (`v1.2.0`)** to FFF slicers without custom builds: shared core (`core/`) + thin host adapters (`adapters/`) + zero-dependency single-file bundler (`tools/build_dist.py`).
+Slicer-agnostic plugin bringing **Multi-Color Paint Depth (`v1.3.0`)** to FFF slicers without custom builds: shared core (`core/`) + thin host adapters (`adapters/`) + zero-dependency single-file bundler (`tools/build_dist.py`).
 
 面向多款切片软件的「涂色深度」插件仓库。项目分两条线推进：
 - **三端原生 PR 版（`v1.1`）**：向 OrcaSlicer / Bambu Studio / PrusaSlicer 3.0 提交官方源码 PR，聚焦核心 4 参数以利早日合入。
-- **OrcaSlicer 插件版（`v1.2.0`，功能领先）**：免替换官方客户端、独立迭代，在完整对齐 `v1.1` 算法的基础上，独家提供**按耗材槽位区分深度与最小墙数**（含单对象子行覆写）。
+- **OrcaSlicer 插件版（`v1.3.0`，功能领先）**：免替换官方客户端、独立迭代，在完整对齐 `v1.1` 算法的基础上，先在插件中提供**按耗材槽位区分深度与最小墙数**（含单对象子行覆写）。
 
 ---
 
@@ -23,7 +23,7 @@ Slicer-agnostic plugin bringing **Multi-Color Paint Depth (`v1.2.0`)** to FFF sl
 
 | Slicer / 切片软件 | Plugin Status | Native PR (`v1.1`) & Notes |
 | :--- | :--- | :--- |
-| **OrcaSlicer 2.5.4+** | **Live · `v1.2.0` ✅** | [`adapters/orcaslicer`](adapters/orcaslicer/README.md) · 单文件 `paint_depth.py` · 独家按耗材区分 · PR [#18651](https://github.com/OrcaSlicer/OrcaSlicer/pull/18651) |
+| **OrcaSlicer 2.5.4+** | **Live · `v1.3.0` ✅** | [`adapters/orcaslicer`](adapters/orcaslicer/README.md) · 单文件 `paint_depth.py` · 按耗材区分深度 · PR [#18651](https://github.com/OrcaSlicer/OrcaSlicer/pull/18651) |
 | **QIDI / Elegoo / Anycubic / Creality** | **Auto-Ready 🟡** | [`adapters/orca_derivatives`](adapters/orca_derivatives/README.md) · 同步 Orca 2.5+ 插件宿主后即兼容 |
 | **PrusaSlicer 3.0+** | **API Gap ⏳** | [`adapters/prusaslicer`](adapters/prusaslicer/README.md) · Lua 5.4 暂未开放 `posSlice` · PR [#16580](https://github.com/prusa3d/PrusaSlicer/pull/16580) |
 | **Bambu Studio** | **No SDK ⏳** | [`adapters/bambustudio`](adapters/bambustudio/README.md) · 暂无切片管线插件接口 · PR [#13867](https://github.com/bambulab/BambuStudio/pull/13867) |
@@ -47,7 +47,7 @@ Details: [`docs/slicer-api-tracker.md`](docs/slicer-api-tracker.md) · [`docs/ar
 
 - **官方插件商店一键订阅（推荐）**：👉 **[Paint Depth (Multi-Color) on Orca Cloud Plugin Hub](https://cloud.orcaslicer.com/app/plugins/plugin-hub/45c9ecf6-f3eb-41fb-9952-67cb531247f6)**
 - **离线单文件直装**：从 [GitHub Releases](https://github.com/GitRuozhi/slicer-paint-depth-plugins/releases/latest) 下载 `paint_depth.py` → Orca「插件 → 安装本地插件」。
-- **源码打包**：`python tools/build_dist.py` → `dist/orcaslicer/{paint_depth.py, paint_depth_any.py, orcaslicer-paint-depth-v1.2.0.zip}`。
+- **源码打包**：`python tools/build_dist.py` → `dist/orcaslicer/{paint_depth.py, paint_depth_any.py, orcaslicer-paint-depth-v1.3.0.zip}`。
 
 **启用**：激活插件 → 打开工艺栏**高级**开关 → **其他 → 切片流水线插件** 选 `Paint Depth` → 点 **插件配置**（全局 4 参数 + `按耗材区分深度` 耗材表 + 单对象表与按耗材子行，自动适配中英文与浅/深色主题）。
 

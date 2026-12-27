@@ -1,10 +1,10 @@
 # OrcaSlicer Adapter (2.5.4+)
 
-**Status:** Live & Verified ✅ (`v1.2.0`)
+**Status:** Live & Verified ✅ (`v1.3.0`)
 
 Hooks `orca.slicing.Step.posSlice` via OrcaSlicer 2.5.4+'s embedded Python 3.12 SDK and native C++ `ExPolygon` Clipper ops (zero external dependencies).
 
-## Native PR (`v1.1`) vs Plugin (`v1.2.0`)
+## Native PR (`v1.1`) vs Plugin (`v1.3.0`)
 - **Native PRs (`OrcaSlicer#18651`, `BambuStudio#13867`, `PrusaSlicer#16580`)** target upstream merge and stay focused on the 4 core `v1.1` options — bundling per-filament controls natively deepens coupling with the painting system, widens the diff, and slows upstream review.
 - **This Orca plugin** iterates independently without modifying slicer binaries, so **per-filament slot depth & min wall lines** is provided in the plugin first. Contact the author if you genuinely need a full standalone slicer build with it.
 

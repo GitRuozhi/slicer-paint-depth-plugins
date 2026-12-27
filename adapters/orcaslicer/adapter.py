@@ -404,6 +404,11 @@ def apply_orca_paint_depth(ctx: Any, cfg: dict[str, Any]) -> str:
         gained_by_fid: dict[int, list[Any]] = {}
         for fid, r_list in r_indices_by_fid.items():
             target_fid = result.color_polys[z].get(fid, [])
+            if len(r_list) == 1:
+                # Single region owns this filament on layer z: write target directly
+                # without an unnecessary intersect+diff+union split that can re-open 1-unit seams.
+                kept_by_r[r_list[0]] = list(target_fid)
+                continue
             all_kept: list[Any] = []
             for r_idx in r_list:
                 kept = backend.intersect(orig_z[r_idx], target_fid) if (orig_z[r_idx] and target_fid) else []

@@ -1360,6 +1360,56 @@ class TestPaintDepthCore(unittest.TestCase):
         )
         self.assertAlmostEqual(step_top_min_x, upper_min_x, delta=0.5)
 
+    def test_voronoi_micro_gap_between_adjacent_painted_wedges_is_welded(self):
+        """Regression test: a 0.004 mm Voronoi quantization micro-gap between two adjacent painted
+        regions must be welded when both interiors are reclaimed into base_fid, instead of leaving
+        an internal hairline slit that generates spurious double walls inside the core.
+        """
+        backend = RectGeometryBackend()
+        scale = 1_000_000
+        r = lambda x0, y0, x1, y1: (int(round(x0 * scale)), int(round(y0 * scale)), int(round(x1 * scale)), int(round(y1 * scale)))
+        full_isl = r(0, 0, 40, 40)
+        # Left half [0..20] is base (#1); top-right [20..40, 20.002..40] is Magenta (#3);
+        # bottom-right [20..40, 0..19.998] is Cyan (#4) — leaving a 0.004 mm horizontal micro-gap at y=20!
+        # Use uniform 15% depth so RectGeometryBackend (axis-aligned rects) can coalesce the merged
+        # right-half core into one rectangle when closing bridges the 0.004 mm gap.
+        layers = [
+            LayerInput(
+                slice_z_mm=0.2 * (z + 1),
+                height_mm=0.2,
+                islands=[full_isl],
+                color_polys={
+                    1: [r(0, 0, 20, 40)],
+                    3: [r(20, 20.002, 40, 40)],
+                    4: [r(20, 0, 40, 19.998)],
+                },
+                wall_specs=[WallLineSpec(0.42, 0.45)],
+            )
+            for z in range(12)
+        ]
+        obj = SlicerObjectInput(
+            name="VoronoiMicroGap",
+            mm_to_scaled=float(scale),
+            layers=layers,
+            all_fids={1, 3, 4},
+            active_fids={1, 3, 4},
+            default_fid=1,
+            top_penetration_layers=0,
+            bottom_penetration_layers=0,
+        )
+        cfg = parse_config({"depth_percent": 15.0, "min_walls": 2, "smooth_transition": False})
+        res = run_paint_depth(obj, backend, cfg)
+        self.assertTrue(res.applied)
+        # At the interior seam (x=24..29, y=19.995..20.005) — strictly deeper than the 15% shell (3 mm from x=40 -> x=37) —
+        # base_fid (#1) must completely cover the 0.004 mm micro-gap (zero slit!) while never overlapping #3 or #4.
+        seam_probe = [r(24, 19.995, 29, 20.005)]
+        base_z = res.color_polys[6][1]
+        uncovered = backend.diff(seam_probe, base_z)
+        self.assertEqual(uncovered, [], f"Micro-gap at y=20 was NOT welded in base_fid! Uncovered: {uncovered}")
+        # Verify zero overlap with kept painted regions #3 and #4.
+        self.assertEqual(backend.intersect(base_z, res.color_polys[6].get(3, [])), [])
+        self.assertEqual(backend.intersect(base_z, res.color_polys[6].get(4, [])), [])
+
 
 if __name__ == "__main__":
     unittest.main()

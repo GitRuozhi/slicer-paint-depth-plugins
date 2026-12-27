@@ -39,6 +39,28 @@ from .backend import (
 from .config import get_effective_filament_params, has_any_active_paint_depth, normalize_min_walls
 
 
+def _weld_micro_seams(
+    backend: GeometryBackend,
+    polys: list[Any],
+    clip_islands: list[Any],
+    exclude: list[Any],
+    eps: int,
+) -> list[Any]:
+    """Weld sub-tolerance Voronoi quantization micro-gaps (<= 2*eps) between merged
+    regions while staying strictly inside `clip_islands` and never overlapping `exclude`.
+    """
+    if not polys or eps <= 0:
+        return polys
+    closed = closing_polys(backend, polys, eps)
+    if not closed:
+        return polys
+    if clip_islands:
+        closed = backend.intersect(closed, clip_islands)
+    if exclude and closed:
+        closed = backend.diff(closed, exclude)
+    return closed
+
+
 def _select_fallback_base_fid(obj: SlicerObjectInput, backend: GeometryBackend) -> int:
     """Pick the highest-area base filament candidate when `default_fid` is unset/ambiguous."""
     candidates = [f for f in obj.region_owner_fids if f in obj.all_fids]
@@ -425,15 +447,29 @@ def run_paint_depth(
                     safe_inner_by_color[c][z] = backend.union(safe_inner_by_color[c][z])
 
             body_z = list(color_polys[z].get(base_fid, []))
-            for c in active_cuttable_z:
-                if len(raw_core_by_color[c][z]) > 1:
-                    raw_core_by_color[c][z] = backend.union(raw_core_by_color[c][z])
-                if raw_core_by_color[c][z]:
-                    reclaimed_c = backend.intersect(color_polys[z][c], raw_core_by_color[c][z])
-                    if reclaimed_c:
-                        body_z.extend(reclaimed_c)
+            kept_non_base_z: list[Any] = []
+            for c in non_base_fids:
+                seg_c = color_polys[z].get(c)
+                if not seg_c:
+                    continue
+                if c in active_cuttable_z:
+                    if len(raw_core_by_color[c][z]) > 1:
+                        raw_core_by_color[c][z] = backend.union(raw_core_by_color[c][z])
+                    if raw_core_by_color[c][z]:
+                        reclaimed_c = backend.intersect(seg_c, raw_core_by_color[c][z])
+                        if reclaimed_c:
+                            body_z.extend(reclaimed_c)
+                        kept_c = backend.diff(seg_c, raw_core_by_color[c][z])
+                        if kept_c:
+                            kept_non_base_z.extend(kept_c)
+                    else:
+                        kept_non_base_z.extend(seg_c)
+                else:
+                    kept_non_base_z.extend(seg_c)
             if len(body_z) > 1:
                 body_z = backend.union(body_z)
+                kept_u = backend.union(kept_non_base_z) if len(kept_non_base_z) > 1 else kept_non_base_z
+                body_z = _weld_micro_seams(backend, body_z, islands[z], kept_u, tol)
             actual_raw_base[z] = body_z
             if smooth_transition and safe_inner[z]:
                 if not has_any_non_base_full:
@@ -688,7 +724,15 @@ def run_paint_depth(
 
         if added_to_base:
             cur_base = color_polys[z].get(base_fid, [])
-            color_polys[z][base_fid] = backend.union(cur_base + added_to_base)
+            merged_base = backend.union(cur_base + added_to_base)
+            rem_non_base: list[Any] = []
+            for c in non_base_fids:
+                if color_polys[z].get(c):
+                    rem_non_base.extend(color_polys[z][c])
+            rem_non_base_u = backend.union(rem_non_base) if len(rem_non_base) > 1 else rem_non_base
+            color_polys[z][base_fid] = _weld_micro_seams(
+                backend, merged_base, islands[z], rem_non_base_u, tol
+            )
 
     # Step 6: Per-island & localized top/bottom penetration bevels (Source 1 inner-corner + Source 2 slab bevel).
     if smooth_transition and num_layers > 1 and (top_n > 0 or bot_n > 0):

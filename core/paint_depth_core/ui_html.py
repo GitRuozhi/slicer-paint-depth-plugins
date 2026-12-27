@@ -273,14 +273,16 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
   .obj-list {
     border: 1px solid var(--divider);
     border-radius: 7px;
-    overflow: hidden;
+    overflow-x: auto;
+    overflow-y: hidden;
   }
   .obj-colhead, .obj-row {
     display: grid;
-    grid-template-columns: minmax(120px, 1fr) 56px 72px 58px 42px 136px 52px;
+    grid-template-columns: minmax(88px, 1fr) 48px 64px 48px 36px 110px 44px;
+    min-width: 492px;
     align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
+    gap: 6px;
+    padding: 6px 8px;
   }
   .obj-colhead {
     background: var(--surface);
@@ -288,6 +290,7 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     font-size: 11.5px;
     font-weight: 600;
     color: var(--muted);
+    white-space: nowrap;
   }
   .obj-group {
     border-bottom: 1px solid var(--divider);
@@ -305,8 +308,8 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-size: 12.5px; font-weight: 500;
   }
-  .obj-row input[type="number"] { width: 50px; height: 25px; padding: 0 5px; font-size: 12px; text-align: right; }
-  .obj-row select { height: 25px; padding: 0 5px; font-size: 12px; width: 114px; }
+  .obj-row input[type="number"] { width: 44px; height: 25px; padding: 0 4px; font-size: 12px; text-align: right; }
+  .obj-row select { height: 25px; padding: 0 4px; font-size: 12px; width: 92px; }
 
   /* Object Per-Filament Sub-rows */
   .obj-subwrap {
