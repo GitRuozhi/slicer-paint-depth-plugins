@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>多色切片新功能「涂色深度」完整技术与实测说明</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #ffffff;
+  color: #1a1a1a;
+  font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-size: 15.5px;
+  line-height: 1.76;
+}
+main {
+  max-width: 860px;
+  margin: 42px auto 80px auto;
+  padding: 0 28px;
+}
+header.doc-header {
+  text-align: center;
+  padding-bottom: 18px;
+  margin-bottom: 24px;
+  border-bottom: 1.5px solid #1a1a1a;
+}
+header.doc-header h1 {
+  font-size: 1.85rem;
+  font-weight: 700;
+  line-height: 1.32;
+  margin: 0 0 10px 0;
+}
+header.doc-header .author {
+  margin: 0;
+  font-size: 1rem;
+  text-align: center;
+}
+header.doc-header .author a {
+  color: #1a1a1a;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+h2 {
+  font-size: 1.3rem;
+  font-weight: 700;
+  margin: 34px 0 12px 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #d0d0d0;
+  page-break-after: avoid;
+}
+h3 {
+  font-size: 1.08rem;
+  font-weight: 700;
+  margin: 24px 0 8px 0;
+  page-break-after: avoid;
+}
+p {
+  margin: 8px 0 12px 0;
+  text-align: justify;
+}
+ul, ol {
+  margin: 6px 0 14px 0;
+  padding-left: 1.6em;
+}
+li { margin: 5px 0; }
+code {
+  font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
+  font-size: 0.88em;
+  background: #f5f5f5;
+  padding: 0.08em 0.32em;
+}
+a {
+  color: #1a1a1a;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+}
+.equation {
+  text-align: center;
+  margin: 12px 0;
+  font-family: "Cambria Math", "Times New Roman", serif;
+  font-size: 1.04rem;
+}
+.math {
+  font-family: "Cambria Math", "Times New Roman", serif;
+  white-space: nowrap;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 14px 0 20px 0;
+  font-size: 0.92rem;
+  line-height: 1.52;
+}
+thead th {
+  border-top: 1.5px solid #1a1a1a;
+  border-bottom: 1.5px solid #1a1a1a;
+  padding: 7px 8px;
+  text-align: left;
+  font-weight: 700;
+  vertical-align: bottom;
+}
+tbody td {
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 0.5px solid #e2e2e2;
+}
+tbody tr:last-child td {
+  border-bottom: 1.5px solid #1a1a1a;
+}
+td.num, th.num {
+  text-align: center;
+  white-space: nowrap;
+}
+figure {
+  margin: 20px 0 24px 0;
+  text-align: center;
+  page-break-inside: avoid;
+}
+figure img {
+  display: block;
+  margin: 0 auto;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid #dcdcdc;
+}
+figcaption {
+  margin-top: 8px;
+  font-size: 0.9rem;
+  color: #333333;
+  line-height: 1.55;
+  text-align: justify;
+}
+.fig-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  align-items: start;
+  margin: 18px 0 24px 0;
+  page-break-inside: avoid;
+}
+.fig-pair figure { margin: 0; }
+.fig-pair img { max-height: 460px; }
+.plugin-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 18px;
+  align-items: center;
+  margin: 14px 0 18px 0;
+}
+.plugin-row img {
+  width: 96px;
+  height: 96px;
+  border: none;
+}
+ul.link-list {
+  list-style: disc;
+  margin: 10px 0 18px 0;
+  padding-left: 1.5em;
+}
+ul.link-list li {
+  margin: 6px 0;
+}
+@media print {
+  main { max-width: none; margin: 0; padding: 0; }
+  body { font-size: 10.5pt; line-height: 1.58; }
+}
+</style>
+</head>
+<body>
+<main>
+
+<header class="doc-header">
+  <h1>多色切片新功能「涂色深度」完整技术与实测说明</h1>
+  <p class="author"><a href="https://github.com/GitRuozhi">GitRuozhi</a></p>
+</header>
+
+<ul class="link-list">
+  <li><a href="https://github.com/GitRuozhi/BambuStudio/releases/latest">Github 下载 BambuStudio 测试版，体验新功能</a></li>
+  <li><a href="https://github.com/GitRuozhi/OrcaSlicer/releases/latest">Github 下载 OrcaSlicer 测试版，体验新功能</a></li>
+  <li><a href="https://github.com/GitRuozhi/PrusaSlicer/releases/latest">Github 下载 PrusaSlicer 测试版，体验新功能</a></li>
+  <li><a href="https://cloud.orcaslicer.com/app/plugins/plugin-hub/45c9ecf6-f3eb-41fb-9952-67cb531247f6">打开 OrcaSlicer 官方插件商店安装插件</a></li>
+  <li><a href="https://pan.baidu.com/s/16jGcou1FPMfTgefv2o-CQw?pwd=nygg">百度网盘-完整技术原理+测试版软件+插件-nygg</a></li>
+  <li><a href="https://pan.quark.cn/s/f0d5da9f2ce6?pwd=36M5">夸克网盘-完整技术原理+测试版软件+插件-36M5</a></li>
+  <li><a href="https://drive.google.com/drive/folders/1k517fMmH_MpuBgY43pe7rr5drbTtdQOO?usp=sharing">谷歌网盘-完整技术原理+测试版软件+插件</a></li>
+</ul>
+
+<figure><img src="images/bambu_preview_stepped_cyl_zoom.png" alt="bambu_preview_stepped_cyl_zoom.png" style="max-width:100%;" /><figcaption><b>图 1.</b> Bambu Studio 实机切片放大对比：左为旧功能，右为新功能。多色打印涂色不再一路捅到模型圆心，只保留薄薄一层彩壳。</figcaption></figure>
+
+<h2>1. 痛点</h2>
+<p>用多色打印机打透明料、半透明料或浅色模型时，现有切片软件有三个主要痛点：</p>
+<ul>
+  <li>侧面涂色默认以扇形一路切到模型中心，深色色块透过透明或浅色外壳显影发黑。</li>
+  <li>模型内部被涂色扇形填满，浪费高价或特种耗材，没能多用经济的基色料。</li>
+  <li>旧版毫米参数 <code>mmu_segmented_region_max_width</code> 难以适配变截面模型，不随壁线宽缩放，缺少层间平滑过渡，全涂色层还会残留不可见内芯徒增换料。</li>
+</ul>
+<p>我为 OrcaSlicer、Bambu Studio 和 PrusaSlicer 开发了原生涂色深度功能，测试版已打包好，也已向官方提交 PR。我还做了 OrcaSlicer 直装插件，不用换安装包就能直接启用。</p>
+
+<figure><img src="images/real_print_bleed_closeup.png" alt="real_print_bleed_closeup.png" style="max-width:340px;" /><figcaption><b>图 2.</b> 实拍痛点：旧功能全深度涂色下，内部黑色耗材在半透明肉色 PLA 交界处透出明显暗影。</figcaption></figure>
+
+<h2>2. 核心亮点</h2>
+<ul>
+  <li><b>告别内部渗色：</b>将侧面涂色限制在外侧可控深度内，内部大面积恢复干净基色。</li>
+  <li><b>省涂色料：</b>减少特种或高价涂色耗材在内部的无效消耗，更多使用经济的基色料。</li>
+  <li><b>局部自适应：</b>用百分比加最小墙壁层数控制，粗处按比例切深，细颈与薄环自动贴合最小壁厚不断裂。</li>
+  <li><b>丝滑 Z 轴过渡：</b>竖向紧邻的不同颜色各自平滑收口并由基色楔入，同色台阶无缝搭接，全涂色区段圆碗收口。</li>
+  <li><b>一键指定基色：</b>遇到默认设成深色、外面涂浅色的社区模型，下拉指定内部基色即可拯救，无需重涂。</li>
+  <li><b>零门槛全兼容：</b>默认 100% 与原版一致，普通模式直接可调，支持单对象覆写。</li>
+</ul>
+
+<h2>3. 基本功能：四个直观参数</h2>
+<p>三端切片软件提供 4 项统一参数，均支持单对象独立覆写。默认涂色深度为 <code>100%</code>，此时与原版行为完全一致并隐藏其余三项依赖参数；启用联锁梁时隐藏全部四项。</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>配置键名</th>
+      <th>界面名称</th>
+      <th>类型与取值</th>
+      <th class="num">默认值</th>
+      <th>说明</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>mmu_segmented_region_depth_percent</code></td>
+      <td>涂色深度<br>Paint depth</td>
+      <td>百分比，<code>0%&ndash;100%</code></td>
+      <td class="num"><code>100%</code></td>
+      <td>侧面径向涂色深度百分比；常规推荐 <code>15%</code> 以下，透明或半透明件直接设 <code>0%</code></td>
+    </tr>
+    <tr>
+      <td><code>mmu_segmented_region_min_walls</code></td>
+      <td>涂色最小墙壁层数<br>Paint minimum wall lines</td>
+      <td>整数，正偶数 <code>2&ndash;100</code>，步长 <code>2</code></td>
+      <td class="num"><code>2</code></td>
+      <td>涂色条带最少墙线数，按当层挤出流动态换算；<code>2</code> 等于 1 圈闭合墙</td>
+    </tr>
+    <tr>
+      <td><code>mmu_segmented_region_smooth_transition</code></td>
+      <td>涂色平滑层间过渡<br>Smooth paint depth transition</td>
+      <td>布尔开关</td>
+      <td class="num"><code>开启</code></td>
+      <td>开启双向双曲线 Z 轴按颜色独立平滑，上限 32 层</td>
+    </tr>
+    <tr>
+      <td><code>mmu_segmented_region_base_filament</code></td>
+      <td>涂色基色 / Paint base extruder</td>
+      <td><code>0</code> 或具体耗材槽 <code>k &gt;= 1</code></td>
+      <td class="num"><code>0</code> 跟随对象</td>
+      <td><code>0</code> 为跟随对象；指定具体槽位可拯救默认深色、表面反涂浅色的模型，也支持专用内填料</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>3.1 OrcaSlicer：工艺 &rarr; 多耗材 &rarr; 多色</h3>
+<div class="fig-pair">
+  <figure><img src="images/orca_ui_simple_100pct.png" alt="orca_ui_simple_100pct.png" style="max-width:100%;" /><figcaption><b>图 3a.</b> OrcaSlicer 默认 <code>100%</code>，普通模式，依赖参数自动隐藏。</figcaption></figure>
+  <figure><img src="images/orca_ui_simple_15pct_hl.png" alt="orca_ui_simple_15pct_hl.png" style="max-width:100%;" /><figcaption><b>图 3b.</b> OrcaSlicer 开启 <code>15%</code>，普通模式直接可见，支持单对象覆写。</figcaption></figure>
+</div>
+
+<h3>3.2 Bambu Studio：工艺 &rarr; 其他 &rarr; 高级</h3>
+<div class="fig-pair">
+  <figure><img src="images/bambu_ui_simple_100pct.png" alt="bambu_ui_simple_100pct.png" style="max-width:100%;" /><figcaption><b>图 4a.</b> Bambu Studio 默认 <code>100%</code>，普通模式，依赖参数自动隐藏。</figcaption></figure>
+  <figure><img src="images/bambu_ui_zh_15pct_hl.png" alt="bambu_ui_zh_15pct_hl.png" style="max-width:100%;" /><figcaption><b>图 4b.</b> Bambu Studio 开启 <code>15%</code>，普通模式直接可见，支持单对象覆写。</figcaption></figure>
+</div>
+
+<h3>3.3 PrusaSlicer：Print Settings &rarr; Multi-Material &rarr; Bonding / Interlocking</h3>
+<div class="fig-pair">
+  <figure><img src="images/prusa_ui_100pct.png" alt="prusa_ui_100pct.png" style="max-width:100%;" /><figcaption><b>图 5a.</b> PrusaSlicer 默认 <code>100%</code>，依赖项置灰禁用。</figcaption></figure>
+  <figure><img src="images/prusa_ui_15pct.png" alt="prusa_ui_15pct.png" style="max-width:100%;" /><figcaption><b>图 5b.</b> PrusaSlicer 开启 <code>15%</code>，四项参数连续排列在 <code>order = 7..10</code>，支持单对象覆写。</figcaption></figure>
+</div>
+
+<h2>4. 高级功能：按耗材区分深度与最小墙数</h2>
+<div class="plugin-row"><img src="icon.png" alt="Paint Depth Plugin Icon" /><div><p style="margin:0">同一个模型上常常既有深色料也有浅色料。深色料怕透黑需要极薄，浅色料遮盖力弱需要厚壁，个别槽位则想保持实心。这项高级功能先在 OrcaSlicer 插件中提供，可以按耗材槽位分别控制深度和最小墙数。</p></div></div>
+
+<h3>4.1 参数与用法</h3>
+<ul>
+  <li><b>按耗材区分深度开关：</b>默认关闭。打开后直接展开耗材槽位表，第一行灰底显示全局参数，下面一行对应一个耗材槽位，自带耗材颜色块。</li>
+  <li><b>槽位独立覆写：</b>每行可关闭 <code>跟随全局</code>，单独填写涂色深度和最小墙数。比如黑色设 <code>0%</code> 和 <code>2</code> 线防透黑，浅黄设 <code>0%</code> 和 <code>8</code> 线保遮盖，需要实心的槽位保持 <code>100%</code>。</li>
+  <li><b>单对象耗材子行：</b>下方对象表每行都有 <code>跟随全局</code> 和 <code>按耗材</code> 两个开关。打开按耗材开关后，该行下面展开耗材子行，默认 <code>跟随前表</code>，也可以只针对当前对象的某个槽位单独修改深度和最小墙数。</li>
+</ul>
+
+<h3>4.2 安装与调参</h3>
+<figure><img src="images/orca_plugin_ui_per_filament.png" alt="orca_plugin_ui_per_filament.png" style="max-width:92%;" /><figcaption><b>图 6.</b> OrcaSlicer 插件配置界面：上方为全局四参数与耗材槽位表，下方为单对象表与按耗材子行。</figcaption></figure>
+<ul>
+  <li><b>安装插件：</b>在 Orca 插件商店搜索 <code>Paint Depth</code> 一键订阅，或在顶部菜单「插件 &rarr; 安装本地插件」导入单文件 <code>paint_depth.py</code> 并激活，无需替换官方客户端。</li>
+  <li><b>开启与调参：</b>打开左侧工艺栏「高级」开关，在「其他 &rarr; 切片流水线插件」勾选 <code>Paint Depth</code>，再点「插件配置」即可打开上图界面调参。</li>
+</ul>
+
+<h3>4.3 为什么先在插件中提供</h3>
+<p>涂色深度涉及底层切片算法，一次性改动太多会增加官方审查难度，也会拉长审查时间。如果在原生软件里加入按耗材区分，会加深和着色系统的耦合，修改范围会加大。因此原生 PR 先保持精简的四项基础参数，按耗材区分先在插件中提供。如果实在需要带这项高级功能的完整软件，可以联系作者。</p>
+
+<h2>5. 原理展示：几何体剖切对比</h2>
+<p>以下 3D 剖切图均由真实切片 G-code 渲染，图内无文字，切面带 45&deg; 剖面线，左下角标示坐标轴。每行从左到右依次为<b>不剖切完整模型</b>、<b>旧功能</b>、<b>新功能</b>。</p>
+
+<h3>5.1 双段阶梯圆柱</h3>
+<figure><img src="images/stepped_cyl_horizontal.png" alt="stepped_cyl_horizontal.png" style="max-width:100%;" /><figcaption><b>图 7.</b> 双段阶梯圆柱水平横剖：旧功能扇形直达中心，新功能仅留薄薄一层彩壳，内部大面积恢复干净白芯。</figcaption></figure>
+<figure><img src="images/stepped_cyl_vertical.png" alt="stepped_cyl_vertical.png" style="max-width:100%;" /><figcaption><b>图 8.</b> 双段阶梯圆柱竖直纵剖：上段黄壁与同色台阶无缝搭接，顶面 5 层渗透层完整保留。右侧黄与洋红各自平滑收口并由白芯楔入，底部全涂色区段呈圆碗收口。</figcaption></figure>
+
+<h3>5.2 综合复杂异形体</h3>
+<p>同时包含 50&deg; 扭曲、贯穿孔洞、哑铃细颈与变截面。</p>
+<figure><img src="images/complex_shape_horizontal.png" alt="complex_shape_horizontal.png" style="max-width:100%;" /><figcaption><b>图 9.</b> 综合复杂异形体水平横剖：旧功能内部被洋红与青色塞满，新功能在粗端、细颈与通孔壁之间恢复干净连续的白芯。</figcaption></figure>
+<figure><img src="images/complex_shape_vertical.png" alt="complex_shape_vertical.png" style="max-width:100%;" /><figcaption><b>图 10.</b> 综合复杂异形体竖直纵剖：复杂扭曲与变截面下各颜色交界独立收口，整体内部干净通透。</figcaption></figure>
+
+<h3>5.3 按耗材槽位区分深度</h3>
+<p>下面两张图演示同一模型上按耗材槽位设置不同深度，新功能配置为黄色 5%、洋红 15%、青色 35%。</p>
+<figure><img src="images/per_filament_cyl_horizontal.png" alt="per_filament_cyl_horizontal.png" style="max-width:100%;" /><figcaption><b>图 11.</b> 按耗材区分深度水平横剖：新功能同一截面并排呈现黄 5%、洋红 15%、青 35% 三档递进深度，边界清晰且互不串扰。</figcaption></figure>
+<figure><img src="images/per_filament_cyl_vertical.png" alt="per_filament_cyl_vertical.png" style="max-width:100%;" /><figcaption><b>图 12.</b> 按耗材区分深度竖直纵剖：新功能上段与下段黄 5% 极薄且内转角无缝衔接，中段洋红 15% 平直收口，底段青 35% 平滑圆碗收口。</figcaption></figure>
+
+<h2>6. 模型实切：手办头部、身子与大腿</h2>
+
+<h3>6.1 手办头部</h3>
+<figure><img src="images/figurine_head_3d_compare.png" alt="figurine_head_3d_compare.png" style="max-width:100%;" /><figcaption><b>图 13.</b> 手办头部 3D 剖切：外表五官与发色不变。旧功能后脑塞满黑发、眼后扎进红白大扇形，新功能内部是一整片纯净肉色。</figcaption></figure>
+<figure><img src="images/figurine_head_compare.png" alt="figurine_head_compare.png" style="max-width:100%;" /><figcaption><b>图 14.</b> 手办头部 2D 切片走线对比，切面高度 Z = 22.6 mm，左为旧功能，右为新功能。涂色贴在外圈薄壁内，内部恢复纯净肉色螺旋填充，非肉色涂色耗材直降 48.0%，总本体耗材减少 29.4%。</figcaption></figure>
+
+<h3>6.2 手办身子与大腿：指定基色实战</h3>
+<p>开头实拍照片中，半透明肉色大腿与黑色丝袜交界处出现了明显的内部透黑。很多社区多色手办把黑色设为默认耗材，再把大面积肉色涂在表面。遇到这类模型，单调小涂色深度反而会把内部填满黑色。通过「涂色基色」指定 2 号肉色，不用重涂就能一键恢复纯净肉色内芯。</p>
+<figure><img src="images/figurine_body_3d_compare.png" alt="figurine_body_3d_compare.png" style="max-width:100%;" /><figcaption><b>图 15.</b> 手办身子 <code>body.stl</code> 3D 水平剖切，高度 Z = 82.8 mm，左为不剖切，中为旧功能，右为新功能。指定 2 号肉色为基色后，外部黑色服饰不变，内部变为纯净肉色内芯，整件黑色耗材降幅 49.6%，肉色占比由 34.3% 提升至 53.2%。</figcaption></figure>
+<figure><img src="images/figurine_leg_3d_compare.png" alt="figurine_leg_3d_compare.png" style="max-width:100%;" /><figcaption><b>图 16.</b> 手办右大腿 <code>leg_right.stl</code> 3D 水平剖切，高度 Z = 67.0 mm，对应开头实拍透黑部位。旧功能有 6 块黑色扇形直插圆心，新功能彻底消除内部黑色扇形，恢复纯净肉色内芯。</figcaption></figure>
+<figure><img src="images/figurine_body_legs_compare.png" alt="figurine_body_legs_compare.png" style="max-width:100%;" /><figcaption><b>图 17.</b> 身子与大腿 2D 切片走线对比。上排为身子，下排为右大腿丝袜交界，左列旧功能，右列新功能。深入内部的黑色扇形彻底消失，Z = 82.8 mm 身子单层黑色下降 74.5%，Z = 67.0 mm 丝袜交界内部内墙与填充黑色降至 0.0 mm。</figcaption></figure>
+
+<h2>7. 切片软件实机截图</h2>
+<figure><img src="images/orca_preview_plate_compare.png" alt="orca_preview_plate_compare.png" style="max-width:100%;" /><figcaption><b>图 18.</b> OrcaSlicer 几何体同盘预览：左列为旧功能，右列为新功能。</figcaption></figure>
+<figure><img src="images/bambu_preview_plate_compare.png" alt="bambu_preview_plate_compare.png" style="max-width:100%;" /><figcaption><b>图 19.</b> Bambu Studio 几何体同盘预览：左列为旧功能，右列为新功能。</figcaption></figure>
+<figure><img src="images/orca_preview_figurine_head.png" alt="orca_preview_figurine_head.png" style="max-width:100%;" /><figcaption><b>图 20.</b> OrcaSlicer 手办头部同盘预览，切面高度 Z = 22.28 mm：左下为旧功能，右上为新功能。</figcaption></figure>
+<figure><img src="images/bambu_preview_figurine_head.png" alt="bambu_preview_figurine_head.png" style="max-width:100%;" /><figcaption><b>图 21.</b> Bambu Studio 手办头部同盘预览，切面高度 Z = 22.28 mm：左侧为旧功能，右侧为新功能。</figcaption></figure>
+<figure><img src="images/bambu_preview_figurine_body_legs.png" alt="bambu_preview_figurine_body_legs.png" style="max-width:100%;" /><figcaption><b>图 22.</b> Bambu Studio 手办身子与大腿实机同盘预览，切面高度 Z = 67.48 mm。四件默认耗材均为 3 号黑色，左列旧功能被黑色扇形插穿圆心，右列新功能指定 2 号肉色为基色后恢复纯净肉色填充。</figcaption></figure>
+<figure><img src="images/prusa_preview_plate_compare.png" alt="prusa_preview_plate_compare.png" style="max-width:100%;" /><figcaption><b>图 23.</b> PrusaSlicer 几何体同盘预览，Prusa XL 5T，切面高度 Z = 18.60 mm：左列为旧功能，右列为新功能，涂色耗材减少 38.5%。</figcaption></figure>
+<figure><img src="images/prusa_preview_figurine_head.png" alt="prusa_preview_figurine_head.png" style="max-width:100%;" /><figcaption><b>图 24.</b> PrusaSlicer 手办头部同盘预览，切面高度 Z = 24.00 mm：左侧为旧功能，右侧为新功能，内部黑色发丝耗材减少 46.1%。</figcaption></figure>
+<figure><img src="images/prusa_preview_figurine_body_legs.png" alt="prusa_preview_figurine_body_legs.png" style="max-width:100%;" /><figcaption><b>图 25.</b> PrusaSlicer 手办身子与右大腿实机同盘预览，切面高度 Z = 68.80 mm。四件默认挤出机均为 3 号黑色，左列旧功能被黑色扇形插穿圆心，右列新功能指定 2 号肉色为基色后整盘黑色减少 34.3%。</figcaption></figure>
+<figure><img src="images/orca_preview_per_filament.png" alt="orca_preview_per_filament.png" style="max-width:100%;" /><figcaption><b>图 26.</b> OrcaSlicer 插件高级功能实机预览：按耗材区分深度，切面高度 Z = 10.6 mm。左列为旧功能。右下圆柱按耗材设为黄 5%、洋红 15%、青 35%。右上异形体在对象子行把青色单独覆写为 0%，同盘两套青色深度互不干扰。</figcaption></figure>
+
+<h2>8. 算法原理</h2>
+<p>原生算法位于三端 <code>MultiMaterialSegmentation.cpp</code>，管线顺序为：表面轮廓着色分段并采集 <code>LayerPaintCoverage</code> &rarr; 先计算顶底渗透层 &rarr; 深度百分比截断与双曲线 Z 轴平滑 &rarr; 顶底渗透层与内转角倒角 &rarr; 合并输出。</p>
+
+<h3>8.1 2D Voronoi 中轴局部自适应深度</h3>
+<p>通过 <code>Voronoi::annotate_inside_outside</code> 与 <code>signed_vertex_distances</code> 遍历严格位于岛屿内部的有限 Voronoi 边，对点-段抛物线边与点-点窄腰鞍点进行解析采样，跳过 <code>OnContour</code> 凸角射线避免方体棱角削薄。局部目标深度按式 1 计算，并与全局内缩 <code>offset_ex(island, -d_global)</code> 取并：</p>
+<div class="equation"><i>d</i>(<i>p</i>) = max(<i>r</i>(<i>p</i>) &middot; depth_ratio, <i>d</i><sub>min</sub>) &nbsp;&nbsp;&nbsp;&nbsp;(1)</div>
+<p>其中最小厚度 <span class="math"><i>d</i><sub>min</sub></span> 由当层 <code>frExternalPerimeter</code> 与 <code>frPerimeter</code> 挤出流宽动态换算，首层使用首层线宽。粗大部位按自身比例截断，哑铃细颈、手腕与薄环自动保底至 <span class="math"><i>d</i><sub>min</sub></span> 不断裂。</p>
+
+<h3>8.2 双曲线 Z 轴平滑与统一 32 层封顶</h3>
+<p>移除固定毫米上限，过渡层数纯按局部形状与层高 <span class="math">&Delta;<i>z</i></span> 自适应换算并统一以 <code>32</code> 层封顶，适配 <code>0.08&ndash;0.28 mm</code> 及可变层高。所有平滑结果均严格裁剪在 <code>safe_inner = offset_ex(island, -d_min)</code> 之内：</p>
+<ul>
+  <li><b>全涂色终结处 <code>overlap_next.empty()</code>：</b>采用 1/4 椭圆圆碗，底部圆润无尖刺：
+    <div class="equation"><i>E</i>(<i>t</i>) = <i>W</i> &middot; (1 &minus; &radic;(1 &minus; <i>t</i><sup>2</sup>)), &nbsp;&nbsp; <i>N</i> = clamp(round(0.40<i>R</i> / &Delta;<i>z</i>), 3, 32) &nbsp;&nbsp;&nbsp;&nbsp;(2)</div>
+  </li>
+  <li><b>侧壁、多色接缝、台阶与渗透层过渡：</b>统一采用 <span class="math"><i>C</i><sup>1</sup></span> 连续余弦 S 曲线，两端竖直相切零折角：
+    <div class="equation"><i>E</i>(<i>t</i>) = (<i>W</i> / 2) &middot; (1 &minus; cos(&pi;<i>t</i>)), &nbsp;&nbsp; <i>N</i> = clamp(round(0.60<i>W</i> / &Delta;<i>z</i>), 4, 32) &nbsp;&nbsp;&nbsp;&nbsp;(3)</div>
+  </li>
+</ul>
+
+<h3>8.3 按颜色独立平滑、渗透层保护与指定基色</h3>
+<ul>
+  <li><b>按颜色独立平滑：</b>多色共存时对每种涂色补集在 <code>safe_inner</code> 内独立双向平滑，使竖向紧邻的不同颜色各自收口至 <span class="math"><i>d</i><sub>min</sub></span>、基色自然楔入其后；<code>filter_overlapping_islands</code> 防止纯多色岛屿误插幽灵基色。</li>
+  <li><b>全涂色层处理：</b><code>LayerPaintCoverage</code> 统计每个岛屿的表面基色露出状态。关闭平滑时全涂色岛屿立即省略隐藏内芯、零额外换料；开启平滑时对称收口并用 <code>opening_ex</code> 剪除不可打印细尖。</li>
+  <li><b>先算渗透层与台阶内转角：</b>先计算 <code>top_and_bottom_layers</code>，再执行深度截断。<code>same_color_step_shield</code> 屏蔽同色台阶下层宽内芯对上段窄壁底端的错误掐细；<code>smooth_top_bottom_penetration_bevels</code> 保持顶底渗透层 100% 不动，对邻接已有同色侧壁的层按岛屿局部以单段 <span class="math"><i>C</i><sup>1</sup></span> 余弦 S 曲线衔接，对无侧涂平顶零额外换料。</li>
+  <li><b>指定基色与负零件保序：</b>设为具体耗材 <code>k</code> 时，从非 <code>k</code> 挤出机扣减内部裁切区域并并入 <code>segmented_regions[z][k]</code>；若 <code>k</code> 未出现在任何外表面，则作为专用内填料填充全部非基色岛屿。Bambu Studio 中在回裁负零件孔洞之前执行深度截断，避免未涂色负零件内腔残留幽灵涂色环。</li>
+</ul>
+
+<h3>8.4 按耗材槽位区分深度与最小墙数</h3>
+<p>插件在每层内按不重复的 <code>(depth_ratio, min_walls)</code> 组合去重计算局部自适应内芯 <code>raw_core_by_color[c]</code> 与每色安全护栏 <code>safe_inner_by_color[c]</code>：</p>
+<ul>
+  <li><b>零串扰截断：</b>每种可裁切耗材 <code>c</code>（深度小于 <code>100%</code>）仅用自己的 <code>raw_core_by_color[c]</code> 回收内部区域并汇总为统一基色 <code>actual_raw_base</code>；深度为 <code>100%</code> 的槽位保持完整原样不被任何平滑侵蚀。</li>
+  <li><b>每色独立护栏与平滑：</b>Phase 2B 中每种耗材 <code>c</code> 在各自的 <code>safe_inner_by_color[c]</code> 内对补集做双向 <span class="math"><i>C</i><sup>1</sup></span> 余弦 S 曲线平滑，保证设为 <code>8</code> 线的槽位在颜色交界处始终保留完整 8 线外墙，而设为 <code>2</code> 线的深色槽位贴紧 2 线防透黑。</li>
+  <li><b>两级继承覆写：</b>槽位表每行可切换 <code>跟随全局</code> 或独立设值；对象表打开「按耗材」后展开子行，可选择 <code>跟随前表</code> 或对当前对象的单个槽位精准覆写。</li>
+</ul>
+
+<h2>9. 算法演进</h2>
+<table>
+  <thead>
+    <tr><th style="width:20%">阶段</th><th style="width:38%">实测暴露的问题</th><th>升级方案</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><b>阶段 1 · 基础框架</b></td><td>固定毫米参数难调、不随线宽缩放；全涂色层残留内芯增加换料</td><td>百分比深度、偶数最小墙线动态换算、<code>LayerPaintCoverage</code> 与负零件裁剪保序</td></tr>
+    <tr><td><b>阶段 2 · 按色独立平滑</b></td><td>全局平滑无法处理竖向多色接缝，易产生台阶或纯多色层误插基色</td><td>逐色补集在 <code>safe_inner</code> 内独立双向平滑，配合 <code>filter_overlapping_islands</code> 防幽灵基色</td></tr>
+    <tr><td><b>阶段 3 · 指定基色</b></td><td>社区 <code>.3mf</code> 普遍把黑色设为默认耗材、反把肉色或浅色涂在表面</td><td>新增 <code>mmu_segmented_region_base_filament</code>，支持原生色块下拉、删槽重映射与专用内填料</td></tr>
+    <tr><td><b>阶段 4 · 台阶与渗透层</b></td><td>阶梯圆柱纵剖出现上段同色壁掐细与台阶内转角水平断层</td><td>前移计算 <code>top_and_bottom_layers</code>，新增 <code>same_color_step_shield</code> 与内转角单段 <span class="math"><i>C</i><sup>1</sup></span> 余弦 S 曲线</td></tr>
+    <tr><td><b>阶段 5 · Voronoi MAT</b></td><td>3D 剥壳诊断发现全局 <span class="math"><i>R</i><sub>max</sub></span> 截断会在异形件细颈处切断白芯</td><td>引入严格内部 2D Voronoi MAT 局部自适应，粗端按比例截断，细颈与薄环自动保底</td></tr>
+    <tr><td><b>阶段 6 · 双曲线封顶（v1.0）</b></td><td>固定毫米上限在精细层高下层数过多，侧壁用椭圆易在收口端出现微折角</td><td>移除毫米上限改用纯形状自适应并统一 <code>32</code> 层封顶；全涂色终结用 1/4 椭圆圆碗，其余全用 <span class="math"><i>C</i><sup>1</sup></span> 余弦 S 曲线</td></tr>
+    <tr><td><b>阶段 7 · 边界加固（v1.1）</b></td><td>多岛屿倒角串扰、首层线宽、可变层高上限与 Voronoi 重试等边界场景</td><td>按岛屿局部化渗透层倒角、首层流宽、混合耗材层精确归属、<code>vd.clear()</code>、严格偶数 <code>[2, 100]</code> 夹逼</td></tr>
+    <tr><td><b>阶段 8 · 按耗材区分（v1.2 插件）</b></td><td>同一模型上深色防透黑与浅色保遮盖对深度和最小墙数需求不同</td><td>先在 Orca 插件中提供按耗材槽位独立设深度与最小墙数及单对象子行覆写，原生 PR 保持 <code>v1.1</code> 精简四参数边界</td></tr>
+  </tbody>
+</table>
+
+<h2>10. 实测数据</h2>
+
+<h3>10.1 OrcaSlicer 40 mm 测试圆柱</h3>
+<table>
+  <thead>
+    <tr><th>配置</th><th class="num">总耗材</th><th class="num">基色 1 号槽</th><th class="num">涂色 2&ndash;4 号槽</th><th class="num">换料次数</th><th class="num">总空驶</th><th class="num">预计时间</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>旧功能 <code>100%</code></td><td class="num">24.29 g</td><td class="num">13.66 g (56.2%)</td><td class="num">10.63 g (43.8%)</td><td class="num">304</td><td class="num">37,373 mm</td><td class="num">55m 6s</td></tr>
+    <tr><td>新功能 <code>20%</code> 平滑开</td><td class="num">22.66 g (-6.7%)</td><td class="num">15.13 g (66.8%)</td><td class="num">7.52 g (-29.3%)</td><td class="num">336 (+32)</td><td class="num">34,663 mm (-7.3%)</td><td class="num">49m 30s (-10.2%)</td></tr>
+    <tr><td>新功能 <code>20%</code> 平滑关</td><td class="num">21.21 g (-12.7%)</td><td class="num">13.72 g (64.7%)</td><td class="num">7.49 g (-29.5%)</td><td class="num">304 (+0)</td><td class="num">27,500 mm (-26.4%)</td><td class="num">45m 30s (-17.4%)</td></tr>
+  </tbody>
+</table>
+<p><code>paint_depth_showcase_orca.3mf</code> CLI 实测：中段 <code>Z = 10&ndash;28 mm</code> 白色基色挤出量提升 <b>+99.2%</b>，整盘本体白芯提升 <b>+106.3%</b>，CMY 涂色耗材减少 <b>-39.7%</b>。</p>
+
+<h3>10.2 Bambu Studio · Bambu Lab A1 0.4 · 0.20mm Standard · 含 AMS 冲刷</h3>
+<table>
+  <thead>
+    <tr><th>测试模型与配置</th><th class="num">基色白色 1 号槽</th><th class="num">涂色 CMY 2&ndash;4 号槽</th><th class="num">换料次数</th><th class="num">预计时间</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>双段阶梯圆柱 &mdash; 旧功能 <code>100%</code></td><td class="num">61.60 g</td><td class="num">110.99 g</td><td class="num">506</td><td class="num">12h 50m 36s</td></tr>
+    <tr><td>双段阶梯圆柱 &mdash; 新功能 <code>15%</code> 平滑开</td><td class="num">68.65 g (+7.05 g)</td><td class="num">114.92 g（含圆碗冲刷）</td><td class="num">540 (+34)</td><td class="num">13h 40m 13s</td></tr>
+    <tr><td>综合复杂异形体 &mdash; 旧功能 <code>100%</code></td><td class="num">56.50 g</td><td class="num">96.33 g</td><td class="num">426</td><td class="num">11h 17m 11s</td></tr>
+    <tr><td>综合复杂异形体 &mdash; 新功能 <code>15%</code> 平滑开</td><td class="num">66.03 g (+9.53 g)</td><td class="num">95.88 g（含圆碗冲刷）</td><td class="num">443 (+17)</td><td class="num">11h 52m 22s</td></tr>
+  </tbody>
+</table>
+<p><code>paint_depth_showcase_bambu.3mf</code> 模型本体挤出量实测：中段 <code>Z = 10&ndash;28 mm</code> 基色提升 <b>+104.2%</b>，整盘本体白芯提升 <b>+111.0%</b>，CMY 涂色料减少 <b>-31.9%</b>。</p>
+
+<h3>10.3 PrusaSlicer · Prusa XL 5T 0.4 · 0.20mm SPEED</h3>
+<table>
+  <thead>
+    <tr><th>测试盘</th><th>配置</th><th class="num">基色耗材</th><th class="num">涂色耗材</th><th class="num">总耗材</th><th class="num">换料次数</th><th class="num">预计时间</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>几何体双对对比盘</td><td>旧功能 <code>100%</code></td><td class="num">29.09 g</td><td class="num">68.55 g</td><td class="num">97.64 g</td><td class="num">526</td><td class="num">5h 10m 30s</td></tr>
+    <tr><td>几何体双对对比盘</td><td>新功能 <code>15%</code> 平滑开</td><td class="num">54.57 g (+87.6%)</td><td class="num">42.18 g (-38.5%)</td><td class="num">96.74 g</td><td class="num">552 (+26)</td><td class="num">5h 06m 29s</td></tr>
+    <tr><td>几何体双对对比盘</td><td>新功能 <code>0%</code> 透明</td><td class="num">55.88 g (+92.1%)</td><td class="num">38.07 g (-44.5%)</td><td class="num">93.96 g</td><td class="num">552 (+26)</td><td class="num">4h 54m 25s</td></tr>
+    <tr><td>手办头部 &times;2</td><td>旧功能 <code>100%</code></td><td class="num">28.72 g</td><td class="num">31.62 g</td><td class="num">60.34 g</td><td class="num">309</td><td class="num">3h 24m 24s</td></tr>
+    <tr><td>手办头部 &times;2</td><td>新功能 <code>0%</code> 平滑开</td><td class="num">40.64 g (+41.5%)</td><td class="num">17.09 g (-46.0%)</td><td class="num">57.73 g</td><td class="num">319 (+10)</td><td class="num">3h 22m 18s</td></tr>
+    <tr><td>身子与右大腿，默认 3 号黑</td><td>旧功能 <code>100%</code></td><td class="num">72.89 g (36.6%)</td><td class="num">126.47 g (63.4%)</td><td class="num">199.36 g</td><td class="num">593</td><td class="num">11h 28m 35s</td></tr>
+    <tr><td>身子与右大腿，指定基色 2 号肉色</td><td>新功能 <code>0%</code> + 基色 <code>2</code></td><td class="num">106.19 g (+45.7%)</td><td class="num">83.09 g (-34.3%)</td><td class="num">189.28 g (-5.1%)</td><td class="num">615 (+22)</td><td class="num">11h 06m 25s</td></tr>
+  </tbody>
+</table>
+
+<h2>11. 欢迎参与与相关链接</h2>
+<ul class="link-list">
+  <li><a href="https://github.com/GitRuozhi/BambuStudio/releases/latest">Github 下载 BambuStudio 测试版，体验新功能</a></li>
+  <li><a href="https://github.com/GitRuozhi/OrcaSlicer/releases/latest">Github 下载 OrcaSlicer 测试版，体验新功能</a></li>
+  <li><a href="https://github.com/GitRuozhi/PrusaSlicer/releases/latest">Github 下载 PrusaSlicer 测试版，体验新功能</a></li>
+  <li><a href="https://cloud.orcaslicer.com/app/plugins/plugin-hub/45c9ecf6-f3eb-41fb-9952-67cb531247f6">打开 OrcaSlicer 官方插件商店安装插件</a></li>
+  <li><a href="https://pan.baidu.com/s/16jGcou1FPMfTgefv2o-CQw?pwd=nygg">百度网盘-完整技术原理+测试版软件+插件-nygg</a></li>
+  <li><a href="https://pan.quark.cn/s/f0d5da9f2ce6?pwd=36M5">夸克网盘-完整技术原理+测试版软件+插件-36M5</a></li>
+  <li><a href="https://drive.google.com/drive/folders/1k517fMmH_MpuBgY43pe7rr5drbTtdQOO?usp=sharing">谷歌网盘-完整技术原理+测试版软件+插件</a></li>
+  <li><a href="https://github.com/bambulab/BambuStudio/issues/13866">Github 上游功能提案 BambuStudio Issue #13866</a></li>
+  <li><a href="https://github.com/bambulab/BambuStudio/pull/13867">Github 新功能拉取请求 BambuStudio PR #13867</a></li>
+  <li><a href="https://github.com/OrcaSlicer/OrcaSlicer/issues/18649">Github 上游功能提案 OrcaSlicer Issue #18649</a></li>
+  <li><a href="https://github.com/OrcaSlicer/OrcaSlicer/pull/18651">Github 新功能拉取请求 OrcaSlicer PR #18651</a></li>
+  <li><a href="https://github.com/prusa3d/PrusaSlicer/discussions/16579">Github 上游功能讨论 PrusaSlicer Discussion #16579</a></li>
+  <li><a href="https://github.com/prusa3d/PrusaSlicer/pull/16580">Github 新功能拉取请求 PrusaSlicer PR #16580</a></li>
+  <li><a href="https://github.com/GitRuozhi/slicer-paint-depth-plugins">Github 开源仓库 Orca 插件</a></li>
+  <li><a href="https://gitruozhi.github.io/slicer-paint-depth-plugins/FullGuide-ZH.html">Github 完整技术原理 Full Tech Guide 中文 Chinese</a></li>
+  <li><a href="https://gitruozhi.github.io/slicer-paint-depth-plugins/FullGuide-EN.html">Github 完整技术原理 Full Tech Guide 英文 English</a></li>
+  <li><a href="https://www.bilibili.com/opus/1285420365286211590">哔哩哔哩图文专栏 cv54543508</a></li>
+</ul>
+
+</main>
+</body>
+</html>

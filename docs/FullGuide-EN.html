@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Multi-Color Paint Depth: Full Technical Guide &amp; Benchmarks</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #ffffff;
+  color: #1a1a1a;
+  font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-size: 15.5px;
+  line-height: 1.76;
+}
+main {
+  max-width: 860px;
+  margin: 42px auto 80px auto;
+  padding: 0 28px;
+}
+header.doc-header {
+  text-align: center;
+  padding-bottom: 18px;
+  margin-bottom: 24px;
+  border-bottom: 1.5px solid #1a1a1a;
+}
+header.doc-header h1 {
+  font-size: 1.85rem;
+  font-weight: 700;
+  line-height: 1.32;
+  margin: 0 0 10px 0;
+}
+header.doc-header .author {
+  margin: 0;
+  font-size: 1rem;
+  text-align: center;
+}
+header.doc-header .author a {
+  color: #1a1a1a;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+h2 {
+  font-size: 1.3rem;
+  font-weight: 700;
+  margin: 34px 0 12px 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #d0d0d0;
+  page-break-after: avoid;
+}
+h3 {
+  font-size: 1.08rem;
+  font-weight: 700;
+  margin: 24px 0 8px 0;
+  page-break-after: avoid;
+}
+p {
+  margin: 8px 0 12px 0;
+  text-align: justify;
+}
+ul, ol {
+  margin: 6px 0 14px 0;
+  padding-left: 1.6em;
+}
+li { margin: 5px 0; }
+code {
+  font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
+  font-size: 0.88em;
+  background: #f5f5f5;
+  padding: 0.08em 0.32em;
+}
+a {
+  color: #1a1a1a;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+}
+.equation {
+  text-align: center;
+  margin: 12px 0;
+  font-family: "Cambria Math", "Times New Roman", serif;
+  font-size: 1.04rem;
+}
+.math {
+  font-family: "Cambria Math", "Times New Roman", serif;
+  white-space: nowrap;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 14px 0 20px 0;
+  font-size: 0.92rem;
+  line-height: 1.52;
+}
+thead th {
+  border-top: 1.5px solid #1a1a1a;
+  border-bottom: 1.5px solid #1a1a1a;
+  padding: 7px 8px;
+  text-align: left;
+  font-weight: 700;
+  vertical-align: bottom;
+}
+tbody td {
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 0.5px solid #e2e2e2;
+}
+tbody tr:last-child td {
+  border-bottom: 1.5px solid #1a1a1a;
+}
+td.num, th.num {
+  text-align: center;
+  white-space: nowrap;
+}
+figure {
+  margin: 20px 0 24px 0;
+  text-align: center;
+  page-break-inside: avoid;
+}
+figure img {
+  display: block;
+  margin: 0 auto;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid #dcdcdc;
+}
+figcaption {
+  margin-top: 8px;
+  font-size: 0.9rem;
+  color: #333333;
+  line-height: 1.55;
+  text-align: justify;
+}
+.fig-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  align-items: start;
+  margin: 18px 0 24px 0;
+  page-break-inside: avoid;
+}
+.fig-pair figure { margin: 0; }
+.fig-pair img { max-height: 460px; }
+.plugin-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 18px;
+  align-items: center;
+  margin: 14px 0 18px 0;
+}
+.plugin-row img {
+  width: 96px;
+  height: 96px;
+  border: none;
+}
+ul.link-list {
+  list-style: disc;
+  margin: 10px 0 18px 0;
+  padding-left: 1.5em;
+}
+ul.link-list li {
+  margin: 6px 0;
+}
+@media print {
+  main { max-width: none; margin: 0; padding: 0; }
+  body { font-size: 10.5pt; line-height: 1.58; }
+}
+</style>
+</head>
+<body>
+<main>
+
+<header class="doc-header">
+  <h1>Multi-Color Paint Depth: Full Technical Guide &amp; Benchmarks</h1>
+  <p class="author"><a href="https://github.com/GitRuozhi">GitRuozhi</a></p>
+</header>
+
+<ul class="link-list">
+  <li><a href="https://github.com/GitRuozhi/BambuStudio/releases/latest">GitHub Download Bambu Studio Test Build</a></li>
+  <li><a href="https://github.com/GitRuozhi/OrcaSlicer/releases/latest">GitHub Download OrcaSlicer Test Build</a></li>
+  <li><a href="https://github.com/GitRuozhi/PrusaSlicer/releases/latest">GitHub Download PrusaSlicer Test Build</a></li>
+  <li><a href="https://cloud.orcaslicer.com/app/plugins/plugin-hub/45c9ecf6-f3eb-41fb-9952-67cb531247f6">Open OrcaSlicer Official Plugin Hub to Install Plugin</a></li>
+  <li><a href="https://pan.baidu.com/s/16jGcou1FPMfTgefv2o-CQw?pwd=nygg">Baidu Netdisk - Full Tech Guide + Test Builds + Plugin - nygg</a></li>
+  <li><a href="https://pan.quark.cn/s/f0d5da9f2ce6?pwd=36M5">Quark Netdisk - Full Tech Guide + Test Builds + Plugin - 36M5</a></li>
+  <li><a href="https://drive.google.com/drive/folders/1k517fMmH_MpuBgY43pe7rr5drbTtdQOO?usp=sharing">Google Drive - Full Tech Guide + Test Builds + Plugin</a></li>
+</ul>
+
+<figure><img src="images/bambu_preview_stepped_cyl_zoom.png" alt="bambu_preview_stepped_cyl_zoom.png" style="max-width:100%;" /><figcaption><b>Figure 1.</b> Live Bambu Studio slice comparison: Old feature on the left, New feature on the right. Side paint no longer cuts to the center of the model, leaving only a thin colored shell.</figcaption></figure>
+
+<h2>1. Pain Points</h2>
+<p>Printing transparent, translucent, or light multicolor models hits three major issues in current slicers:</p>
+<ul>
+  <li>Side paint cuts as solid wedges to the center, letting dark internal colors bleed through light or translucent shells.</li>
+  <li>Painted wedges fill the interior and waste expensive or specialty filament instead of economical base filament.</li>
+  <li>The legacy millimeter option <code>mmu_segmented_region_max_width</code> fails on varying cross-sections, does not scale with wall line width, lacks smooth Z transitions, and keeps invisible cores on fully painted layers.</li>
+</ul>
+<p>I built native Paint Depth for OrcaSlicer, Bambu Studio, and PrusaSlicer, with portable test builds ready and upstream PRs open. I also created a direct-install OrcaSlicer plugin that works without replacing your existing installation.</p>
+
+<figure><img src="images/real_print_bleed_closeup.png" alt="real_print_bleed_closeup.png" style="max-width:340px;" /><figcaption><b>Figure 2.</b> Real-world print under the Old feature: internal black filament bleeds visibly through translucent skin-tone PLA.</figcaption></figure>
+
+<h2>2. Highlights</h2>
+<ul>
+  <li><b>No internal bleed-through:</b> Confines side paint to a controlled outer shell so the interior stays clean base filament.</li>
+  <li><b>Saves painted filament:</b> Cuts wasted specialty filament inside the model and uses more economical base filament.</li>
+  <li><b>Local thickness adaptive:</b> Percentage depth plus minimum wall lines cuts thick lobes proportionally while keeping thin necks and rings intact.</li>
+  <li><b>Smooth Z transitions:</b> Vertically adjacent colors taper independently with base filament wedging behind, step corners connect seamlessly, and fully painted bands close in a smooth bowl.</li>
+  <li><b>One-click base override:</b> Rescues models with a dark default filament and light painted surfaces without repainting.</li>
+  <li><b>Zero-regression default:</b> Defaults to 100% for identical legacy behavior, works in Simple mode, and supports per-object overrides.</li>
+</ul>
+
+<h2>3. Basic Feature: Four Core Options</h2>
+<p>Implemented synchronously across OrcaSlicer, Bambu Studio, and PrusaSlicer with full per-object override support. Paint depth defaults to <code>100%</code> to match existing behavior and hides/disables the three dependent options; enabling beam interlocking hides/disables all four.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Config Key</th>
+      <th>UI Label</th>
+      <th>Type &amp; Range</th>
+      <th class="num">Default</th>
+      <th>Summary</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>mmu_segmented_region_depth_percent</code></td>
+      <td>Paint depth</td>
+      <td>Percentage, <code>0%&ndash;100%</code></td>
+      <td class="num"><code>100%</code></td>
+      <td>Radial side-paint depth percentage; below <code>15%</code> recommended, <code>0%</code> for transparent or translucent prints</td>
+    </tr>
+    <tr>
+      <td><code>mmu_segmented_region_min_walls</code></td>
+      <td>Paint minimum wall lines</td>
+      <td>Integer, even <code>2&ndash;100</code>, step <code>2</code></td>
+      <td class="num"><code>2</code></td>
+      <td>Minimum painted wall lines across strip thickness, scaled from per-layer wall flows; <code>2</code> equals 1 closed loop</td>
+    </tr>
+    <tr>
+      <td><code>mmu_segmented_region_smooth_transition</code></td>
+      <td>Smooth paint depth transition</td>
+      <td>Boolean</td>
+      <td class="num"><code>true</code></td>
+      <td>Dual-curve Z-axis smoothing applied independently per painted color, capped at 32 layers</td>
+    </tr>
+    <tr>
+      <td><code>mmu_segmented_region_base_filament</code></td>
+      <td>Paint base filament / extruder</td>
+      <td><code>0</code> or slot <code>k &gt;= 1</code></td>
+      <td class="num"><code>0</code> Follow object</td>
+      <td><code>0</code> follows object filament; <code>k &gt;= 1</code> overrides the interior base slot for inverted-default models or dedicated internal filler</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>3.1 OrcaSlicer: Process &rarr; Multimaterial &rarr; Multicolor</h3>
+<div class="fig-pair">
+  <figure><img src="images/orca_ui_simple_100pct.png" alt="orca_ui_simple_100pct.png" style="max-width:100%;" /><figcaption><b>Figure 3a.</b> OrcaSlicer at default <code>100%</code>, Simple mode, dependent options hidden.</figcaption></figure>
+  <figure><img src="images/orca_ui_simple_15pct.png" alt="orca_ui_simple_15pct.png" style="max-width:100%;" /><figcaption><b>Figure 3b.</b> OrcaSlicer at <code>15%</code>, Simple mode, all four options with per-object override.</figcaption></figure>
+</div>
+
+<h3>3.2 Bambu Studio: Process &rarr; Others &rarr; Advanced</h3>
+<div class="fig-pair">
+  <figure><img src="images/bambu_ui_simple_100pct.png" alt="bambu_ui_simple_100pct.png" style="max-width:100%;" /><figcaption><b>Figure 4a.</b> Bambu Studio at default <code>100%</code>, Simple mode, dependent options hidden.</figcaption></figure>
+  <figure><img src="images/bambu_ui_simple_15pct.png" alt="bambu_ui_simple_15pct.png" style="max-width:100%;" /><figcaption><b>Figure 4b.</b> Bambu Studio at <code>15%</code>, Simple mode, color-swatch dropdown and per-object override.</figcaption></figure>
+</div>
+
+<h3>3.3 PrusaSlicer: Print Settings &rarr; Multi-Material &rarr; Bonding / Interlocking</h3>
+<div class="fig-pair">
+  <figure><img src="images/prusa_ui_100pct.png" alt="prusa_ui_100pct.png" style="max-width:100%;" /><figcaption><b>Figure 5a.</b> PrusaSlicer at default <code>100%</code>, dependent options disabled.</figcaption></figure>
+  <figure><img src="images/prusa_ui_15pct.png" alt="prusa_ui_15pct.png" style="max-width:100%;" /><figcaption><b>Figure 5b.</b> PrusaSlicer at <code>15%</code>, all four options ordered consecutively at <code>order = 7..10</code>.</figcaption></figure>
+</div>
+
+<h2>4. Advanced Feature: Per-Filament Depth &amp; Min Wall Lines</h2>
+<div class="plugin-row"><img src="icon.png" alt="Paint Depth Plugin Icon" /><div><p style="margin:0">A single model often mixes dark and light filaments. Dark colors bleed easily and need an ultra-thin shell, light colors lack opacity and need thicker walls, and some slots should stay solid. This advanced control is provided in the OrcaSlicer plugin first.</p></div></div>
+
+<h3>4.1 Options &amp; Usage</h3>
+<ul>
+  <li><b>Per-filament depth switch:</b> Default Off. Turning it on opens the filament slot table. Row 1 is a gray Global reference row, followed by one row per filament slot with its color swatch.</li>
+  <li><b>Per-slot overrides:</b> Turn off <code>Follow global</code> on any slot to set its own depth and minimum wall lines. For example, set black to <code>0%</code> and <code>2</code> lines to block bleed-through, light yellow to <code>0%</code> and <code>8</code> lines for opacity, or keep a slot at <code>100%</code>.</li>
+  <li><b>Per-object slot sub-rows:</b> Each row in the Per-object table includes <code>Follow global</code> and <code>By slot</code> switches. Turning on <code>By slot</code> reveals filament sub-rows underneath that object, defaulting to <code>Follow table</code> or allowing object-specific overrides per slot.</li>
+</ul>
+
+<h3>4.2 Installation &amp; Setup</h3>
+<figure><img src="images/orca_plugin_ui_per_filament.png" alt="orca_plugin_ui_per_filament.png" style="max-width:92%;" /><figcaption><b>Figure 6.</b> OrcaSlicer plugin configuration UI: global four options and filament slot table on top, per-object table and per-slot sub-rows below.</figcaption></figure>
+<ul>
+  <li><b>Install plugin:</b> Subscribe to <code>Paint Depth</code> in Orca Cloud Plugin Hub, or import <code>paint_depth.py</code> via <b>Plugins &rarr; Install local plugin</b> and enable it without replacing official OrcaSlicer.</li>
+  <li><b>Enable and tune:</b> Turn on <b>Advanced</b> in the Process panel, select <code>Paint Depth</code> under <b>Others &rarr; Slicing Pipeline Plugin</b>, and click <b>Plugin Configuration</b> to open the panel shown above.</li>
+</ul>
+
+<h3>4.3 Why Provided in the Plugin First</h3>
+<p>Paint Depth modifies core slicing algorithms, so bundling too many changes at once raises upstream review difficulty and lengthens review time. Adding per-filament controls natively also deepens coupling with the painting system and widens the change footprint. The native PRs therefore stay focused on the four core options while per-filament control is provided in the plugin first. Contact the author if you genuinely need a full standalone build with it.</p>
+
+<h2>5. Geometry Cutaways</h2>
+<p>All 3D cutaways are rendered from real sliced G-code with no text inside the image, 45&deg; section hatching, and XYZ axes. Each row shows the <b>intact model</b> on the left, <b>Old feature</b> in the center, and <b>New feature</b> on the right.</p>
+
+<h3>5.1 Two-Stage Stepped Cylinder</h3>
+<figure><img src="images/stepped_cyl_horizontal.png" alt="stepped_cyl_horizontal.png" style="max-width:100%;" /><figcaption><b>Figure 7.</b> Horizontal cutaway: Old feature drives wedges to center; New feature keeps a uniform thin shell around a clean white core.</figcaption></figure>
+<figure><img src="images/stepped_cyl_vertical.png" alt="stepped_cyl_vertical.png" style="max-width:100%;" /><figcaption><b>Figure 8.</b> Vertical cutaway: upper yellow wall lands seamlessly into the step corner with all 5 top penetration layers intact, yellow and magenta taper independently with white wedging behind, and the fully painted bottom closes in a smooth bowl.</figcaption></figure>
+
+<h3>5.2 Complex Twisted Geometry</h3>
+<p>Combines 50&deg; twist, through-hole, thin dumbbell neck, and varying cross-sections.</p>
+<figure><img src="images/complex_shape_horizontal.png" alt="complex_shape_horizontal.png" style="max-width:100%;" /><figcaption><b>Figure 9.</b> Horizontal cutaway: Old feature packs the interior with magenta and cyan; New feature restores a continuous white core across the thick lobe, narrow neck, and through-hole walls.</figcaption></figure>
+<figure><img src="images/complex_shape_vertical.png" alt="complex_shape_vertical.png" style="max-width:100%;" /><figcaption><b>Figure 10.</b> Vertical cutaway: clean independent color transitions and a clean white core under simultaneous twist and cross-section shifts.</figcaption></figure>
+
+<h3>5.3 Per-Filament Depth Control</h3>
+<p>The two cutaways below show different depths per filament slot on the same part, with the New feature set to yellow 5%, magenta 15%, and cyan 35%.</p>
+<figure><img src="images/per_filament_cyl_horizontal.png" alt="per_filament_cyl_horizontal.png" style="max-width:100%;" /><figcaption><b>Figure 11.</b> Per-filament horizontal cutaway: the New feature displays 5% yellow, 15% magenta, and 35% cyan side by side with clean boundaries and zero crosstalk.</figcaption></figure>
+<figure><img src="images/per_filament_cyl_vertical.png" alt="per_filament_cyl_vertical.png" style="max-width:100%;" /><figcaption><b>Figure 12.</b> Per-filament vertical cutaway: under the New feature, yellow stays ultra-thin at 5% with a seamless inner step corner, magenta holds a clean 15% wall, and the bottom cyan band closes in a smooth 35% bowl.</figcaption></figure>
+
+<h2>6. Real Figurine Slices</h2>
+
+<h3>6.1 Figurine Head</h3>
+<figure><img src="images/figurine_head_3d_compare.png" alt="figurine_head_3d_compare.png" style="max-width:100%;" /><figcaption><b>Figure 13.</b> Figurine head 3D cutaway: exterior facial features and hair remain unchanged, while internal black hair and eye wedges are replaced with a clean skin-tone core.</figcaption></figure>
+<figure><img src="images/figurine_head_compare.png" alt="figurine_head_compare.png" style="max-width:100%;" /><figcaption><b>Figure 14.</b> 2D toolpaths at Z = 22.6 mm, Old feature left and New feature right. Painted colors stay on the thin outer shell around clean skin-tone infill, cutting non-skin painted filament by 48.0% and total body filament by 29.4%.</figcaption></figure>
+
+<h3>6.2 Figurine Torso &amp; Thigh: Base Filament Override</h3>
+<p>In the real-world photo above, dark bleed-through appeared along the seam between translucent skin-tone PLA and black stockings. Many community multicolor figurines assign black as the default filament and paint skin tone on the surface, so reducing depth alone fills the interior with black. Selecting slot 2 in <code>Paint base filament</code> restores a clean skin-tone core without repainting.</p>
+<figure><img src="images/figurine_body_3d_compare.png" alt="figurine_body_3d_compare.png" style="max-width:100%;" /><figcaption><b>Figure 15.</b> Figurine torso <code>body.stl</code> 3D cutaway at Z = 82.8 mm, intact left, Old center, New right. Setting slot 2 as base keeps exterior black unchanged while restoring a clean skin-tone interior, cutting black filament by 49.6% and raising skin share from 34.3% to 53.2%.</figcaption></figure>
+<figure><img src="images/figurine_leg_3d_compare.png" alt="figurine_leg_3d_compare.png" style="max-width:100%;" /><figcaption><b>Figure 16.</b> Figurine right thigh <code>leg_right.stl</code> 3D cutaway at Z = 67.0 mm, matching the bleed-through area in the photo. Old feature drives 6 huge black wedges to the center, while New feature eliminates them completely.</figcaption></figure>
+<figure><img src="images/figurine_body_legs_compare.png" alt="figurine_body_legs_compare.png" style="max-width:100%;" /><figcaption><b>Figure 17.</b> 2D toolpath comparison: torso on top, right thigh stocking seam on bottom, Old left and New right. At Z = 82.8 mm single-layer black drops 74.5%; at Z = 67.0 mm internal wall/infill black drops to 0.0 mm.</figcaption></figure>
+
+<h2>7. Native Slicer Previews</h2>
+<figure><img src="images/orca_preview_plate_compare.png" alt="orca_preview_plate_compare.png" style="max-width:100%;" /><figcaption><b>Figure 18.</b> OrcaSlicer geometric plate preview: Old feature on the left column, New feature on the right column.</figcaption></figure>
+<figure><img src="images/bambu_preview_plate_compare.png" alt="bambu_preview_plate_compare.png" style="max-width:100%;" /><figcaption><b>Figure 19.</b> Bambu Studio geometric plate preview: Old feature on the left column, New feature on the right column.</figcaption></figure>
+<figure><img src="images/orca_preview_figurine_head.png" alt="orca_preview_figurine_head.png" style="max-width:100%;" /><figcaption><b>Figure 20.</b> OrcaSlicer figurine head preview at Z = 22.28 mm: Old feature bottom-left, New feature top-right.</figcaption></figure>
+<figure><img src="images/bambu_preview_figurine_head.png" alt="bambu_preview_figurine_head.png" style="max-width:100%;" /><figcaption><b>Figure 21.</b> Bambu Studio figurine head preview at Z = 22.28 mm: Old feature left, New feature right.</figcaption></figure>
+<figure><img src="images/bambu_preview_figurine_body_legs.png" alt="bambu_preview_figurine_body_legs.png" style="max-width:100%;" /><figcaption><b>Figure 22.</b> Bambu Studio live preview at Z = 67.48 mm. All four parts default to black slot 3. Old feature on the left drives black wedges through both centers, while New feature on the right sets base slot 2 to restore clean skin-tone infill.</figcaption></figure>
+<figure><img src="images/prusa_preview_plate_compare.png" alt="prusa_preview_plate_compare.png" style="max-width:100%;" /><figcaption><b>Figure 23.</b> PrusaSlicer geometric plate preview at Z = 18.60 mm: Old feature left, New feature right, cutting painted filament by 38.5%.</figcaption></figure>
+<figure><img src="images/prusa_preview_figurine_head.png" alt="prusa_preview_figurine_head.png" style="max-width:100%;" /><figcaption><b>Figure 24.</b> PrusaSlicer figurine head preview at Z = 24.00 mm: Old feature left, New feature right, cutting internal black hair filament by 46.1%.</figcaption></figure>
+<figure><img src="images/prusa_preview_figurine_body_legs.png" alt="prusa_preview_figurine_body_legs.png" style="max-width:100%;" /><figcaption><b>Figure 25.</b> PrusaSlicer torso and right thigh preview at Z = 68.80 mm. All four parts default to black slot 3. Setting base slot 2 restores clean skin-tone infill and cuts black filament by 34.3%.</figcaption></figure>
+<figure><img src="images/orca_preview_per_filament.png" alt="orca_preview_per_filament.png" style="max-width:100%;" /><figcaption><b>Figure 26.</b> OrcaSlicer plugin advanced preview: per-filament depth at Z = 10.6 mm. Left column is Old feature. Bottom-right cylinder uses yellow 5%, magenta 15%, and cyan 35%. Top-right complex shape overrides cyan to 0% via its object sub-row.</figcaption></figure>
+
+<h2>8. Core Algorithm</h2>
+<p>Implemented natively in <code>MultiMaterialSegmentation.cpp</code> across all three slicers: contour paint segmentation recording <code>LayerPaintCoverage</code> &rarr; pre-computed top/bottom penetration layers &rarr; percentage depth cutting and dual-curve Z-axis smoothing &rarr; top/bottom penetration bevels &rarr; region merge.</p>
+
+<h3>8.1 Exact 2D Voronoi MAT Local Adaptive Depth</h3>
+<p><code>compute_local_adaptive_core_for_island()</code> uses <code>Voronoi::annotate_inside_outside</code> and <code>signed_vertex_distances</code> over strictly interior finite Voronoi edges, sampling parabolic point-segment bisectors and point-point waist saddles analytically while skipping <code>OnContour</code> convex corner rays so box corners stay crisp. Target local depth follows Eq. (1), unioned with <code>offset_ex(island, -d_global)</code>:</p>
+<div class="equation"><i>d</i>(<i>p</i>) = max(<i>r</i>(<i>p</i>) &middot; depth_ratio, <i>d</i><sub>min</sub>) &nbsp;&nbsp;&nbsp;&nbsp;(1)</div>
+<p>Minimum strip thickness <span class="math"><i>d</i><sub>min</sub></span> scales dynamically from per-layer <code>frExternalPerimeter</code> and <code>frPerimeter</code> flows, using first-layer flow on layer 0. Thick regions cut proportionally while thin necks, wrists, and hollow rings floor gracefully at <span class="math"><i>d</i><sub>min</sub></span> without breaking.</p>
+
+<h3>8.2 Dual-Curve Z-Axis Smoothing with 32-Layer Cap</h3>
+<p>Fixed millimeter ceilings are removed. Transition span scales purely from local geometry and layer height <span class="math">&Delta;<i>z</i></span> up to a uniform cap of <code>32</code> layers, adapting across <code>0.08&ndash;0.28 mm</code> and variable layer heights. All smoothed geometry stays strictly clipped inside <code>safe_inner = offset_ex(island, -d_min)</code>:</p>
+<ul>
+  <li><b>Full-paint termination <code>overlap_next.empty()</code>:</b> Quarter-ellipse bowl for a smooth round bottom without spikes:
+    <div class="equation"><i>E</i>(<i>t</i>) = <i>W</i> &middot; (1 &minus; &radic;(1 &minus; <i>t</i><sup>2</sup>)), &nbsp;&nbsp; <i>N</i> = clamp(round(0.40<i>R</i> / &Delta;<i>z</i>), 3, 32) &nbsp;&nbsp;&nbsp;&nbsp;(2)</div>
+  </li>
+  <li><b>Side walls, multi-color seams, steps, and penetration bevels:</b> <span class="math"><i>C</i><sup>1</sup></span> cosine S-curve for vertical tangents and zero kinks at both ends:
+    <div class="equation"><i>E</i>(<i>t</i>) = (<i>W</i> / 2) &middot; (1 &minus; cos(&pi;<i>t</i>)), &nbsp;&nbsp; <i>N</i> = clamp(round(0.60<i>W</i> / &Delta;<i>z</i>), 4, 32) &nbsp;&nbsp;&nbsp;&nbsp;(3)</div>
+  </li>
+</ul>
+
+<h3>8.3 Per-Color Smoothing, Penetration Continuity, and Base Override</h3>
+<ul>
+  <li><b>Per-color independent smoothing:</b> When multiple accent colors coexist, each color's complement inside <code>safe_inner</code> is smoothed independently so vertically adjacent colors taper to <span class="math"><i>d</i><sub>min</sub></span> with base filament wedging smoothly behind; <code>filter_overlapping_islands</code> prevents phantom base cores inside purely multi-color islands.</li>
+  <li><b>Fully painted layers:</b> <code>LayerPaintCoverage</code> tracks surface base-filament exposure per island. Fully painted islands drop hidden cores immediately with zero extra toolchanges when smoothing is off, or taper smoothly and prune unprintable tips via <code>opening_ex</code> when smoothing is on.</li>
+  <li><b>Pre-computed penetration layers and same-color step corners:</b> <code>top_and_bottom_layers</code> is computed before depth cutting. <code>same_color_step_shield</code> prevents wider cores below a same-color step ledge from pinching the narrower wall above. <code>smooth_top_bottom_penetration_bevels</code> keeps top and bottom penetration slabs 100% untouched while blending adjacent side-painted layers per island across inner corners with a single <span class="math"><i>C</i><sup>1</sup></span> cosine S-curve, adding zero toolchanges under unpainted side walls.</li>
+  <li><b>Base filament override &amp; negative-volume ordering:</b> Setting <code>k &gt;= 1</code> subtracts interior cut masks from all non-<code>k</code> extruders and merges them into <code>segmented_regions[z][k]</code>, acting as a dedicated internal filler if slot <code>k</code> never appears on the exterior surface. In Bambu Studio, depth cutting runs before clipping negative-volume cavities back to <code>input_expolygons</code> to prevent phantom painted rings.</li>
+</ul>
+
+<h3>8.4 Per-Filament Slot Depth &amp; Minimum Wall Lines</h3>
+<p>The plugin computes deduplicated local adaptive cores <code>raw_core_by_color[c]</code> and per-slot safety fences <code>safe_inner_by_color[c]</code> for each unique <code>(depth_ratio, min_walls)</code> pair:</p>
+<ul>
+  <li><b>Zero-crosstalk cutting:</b> Each cuttable slot <code>c</code> below <code>100%</code> reclaims interior regions solely through its own <code>raw_core_by_color[c]</code> and unions them into <code>actual_raw_base</code>; any slot at <code>100%</code> remains completely untouched.</li>
+  <li><b>Per-slot fence &amp; smoothing:</b> Phase 2B smooths each color's complement strictly inside its own <code>safe_inner_by_color[c]</code>, ensuring an 8-wall light color keeps its full 8-wall perimeter even at color seams while a 2-wall dark color stays ultra-thin against bleed-through.</li>
+  <li><b>Two-level inheritance:</b> Each filament slot row toggles between <code>Follow global</code> and custom values; enabling <b>By slot</b> on any object row reveals per-slot sub-rows with <code>Follow table</code> or object-specific overrides.</li>
+</ul>
+
+<h2>9. Algorithm Evolution</h2>
+<table>
+  <thead>
+    <tr><th style="width:22%">Stage</th><th style="width:36%">Real-World Issue Discovered</th><th>Upgrade</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><b>Stage 1 &middot; Core framework</b></td><td>Fixed millimeter widths fail across variable cross-sections; fully painted layers waste swaps</td><td>Percentage depth, even wall-line floor, and <code>LayerPaintCoverage</code> exposure tracking</td></tr>
+    <tr><td><b>Stage 2 &middot; Per-color smoothing</b></td><td>Global smoothing creates flat steps at vertical multi-color seams or injects phantom base islands</td><td>Independent per-color complement smoothing in <code>safe_inner</code> plus <code>filter_overlapping_islands</code></td></tr>
+    <tr><td><b>Stage 3 &middot; Base override</b></td><td>Community <code>.3mf</code> figurines often use black as default filament with skin painted outside</td><td>Added <code>mmu_segmented_region_base_filament</code> with color swatches, delete/remap safety, and filler support</td></tr>
+    <tr><td><b>Stage 4 &middot; Step corners</b></td><td>Stepped cylinder vertical cuts showed pinched upper walls and horizontal gaps at inner corners</td><td>Moved <code>top_and_bottom_layers</code> earlier; added <code>same_color_step_shield</code> and single-curve corner continuity</td></tr>
+    <tr><td><b>Stage 5 &middot; Voronoi MAT</b></td><td>3D core diagnostics showed global <span class="math"><i>R</i><sub>max</sub></span> severing base cores through thin dumbbell necks</td><td>Exact interior 2D Voronoi MAT with parabolic/saddle sampling unioned with global offset</td></tr>
+    <tr><td><b>Stage 6 &middot; Dual curves (v1.0)</b></td><td>Fixed millimeter caps ran too tall at <code>0.08 mm</code>; ellipses left subtle kinks on side-wall exits</td><td>Pure shape-adaptive layers capped at <code>32</code>; quarter-ellipse bowl for full terminations, <span class="math"><i>C</i><sup>1</sup></span> cosine S-curve everywhere else</td></tr>
+    <tr><td><b>Stage 7 &middot; Edge-case polish (v1.1)</b></td><td>Cross-island bevel bleed, first-layer width, variable-layer-height cap, Voronoi retry safety</td><td>Per-island localized bevels, layer-0 flow width, mixed-filament ownership, <code>vd.clear()</code>, strict even <code>[2, 100]</code> clamping</td></tr>
+    <tr><td><b>Stage 8 &middot; Per-filament slots (v1.2 plugin)</b></td><td>Dark anti-bleed vs light opacity colors on the same part need different depth &amp; wall counts</td><td>Provided first in the Orca plugin with per-slot depth &amp; min wall lines and object sub-rows, keeping native PRs focused on <code>v1.1</code></td></tr>
+  </tbody>
+</table>
+
+<h2>10. Quantitative Benchmarks</h2>
+
+<h3>10.1 OrcaSlicer 40 mm Test Cylinder</h3>
+<table>
+  <thead>
+    <tr><th>Configuration</th><th class="num">Total Filament</th><th class="num">Base Slot 1</th><th class="num">Painted Slots 2&ndash;4</th><th class="num">Toolchanges</th><th class="num">Total Travel</th><th class="num">Est. Time</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Old feature <code>100%</code></td><td class="num">24.29 g</td><td class="num">13.66 g (56.2%)</td><td class="num">10.63 g (43.8%)</td><td class="num">304</td><td class="num">37,373 mm</td><td class="num">55m 6s</td></tr>
+    <tr><td>New feature <code>20%</code> smooth on</td><td class="num">22.66 g (-6.7%)</td><td class="num">15.13 g (66.8%)</td><td class="num">7.52 g (-29.3%)</td><td class="num">336 (+32)</td><td class="num">34,663 mm (-7.3%)</td><td class="num">49m 30s (-10.2%)</td></tr>
+    <tr><td>New feature <code>20%</code> smooth off</td><td class="num">21.21 g (-12.7%)</td><td class="num">13.72 g (64.7%)</td><td class="num">7.49 g (-29.5%)</td><td class="num">304 (+0)</td><td class="num">27,500 mm (-26.4%)</td><td class="num">45m 30s (-17.4%)</td></tr>
+  </tbody>
+</table>
+<p>On <code>paint_depth_showcase_orca.3mf</code> via CLI: mid-section <code>Z = 10&ndash;28 mm</code> white base extrusion increases <b>+99.2%</b>, full-plate model-body white increases <b>+106.3%</b>, and CMY painted filament drops <b>-39.7%</b>.</p>
+
+<h3>10.2 Bambu Studio &middot; Bambu Lab A1 0.4 &middot; 0.20mm Standard &middot; incl. AMS Flush</h3>
+<table>
+  <thead>
+    <tr><th>Model &amp; Configuration</th><th class="num">Base White (Slot 1)</th><th class="num">Painted CMY (Slots 2&ndash;4)</th><th class="num">Toolchanges</th><th class="num">Est. Time</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Stepped Cylinder &mdash; Old feature <code>100%</code></td><td class="num">61.60 g</td><td class="num">110.99 g</td><td class="num">506</td><td class="num">12h 50m 36s</td></tr>
+    <tr><td>Stepped Cylinder &mdash; New feature <code>15%</code> smooth on</td><td class="num">68.65 g (+7.05 g)</td><td class="num">114.92 g (incl. bowl flush)</td><td class="num">540 (+34)</td><td class="num">13h 40m 13s</td></tr>
+    <tr><td>Complex Shape &mdash; Old feature <code>100%</code></td><td class="num">56.50 g</td><td class="num">96.33 g</td><td class="num">426</td><td class="num">11h 17m 11s</td></tr>
+    <tr><td>Complex Shape &mdash; New feature <code>15%</code> smooth on</td><td class="num">66.03 g (+9.53 g)</td><td class="num">95.88 g (incl. bowl flush)</td><td class="num">443 (+17)</td><td class="num">11h 52m 22s</td></tr>
+  </tbody>
+</table>
+<p>On <code>paint_depth_showcase_bambu.3mf</code> model-body extrusion via CLI: mid-section <code>Z = 10&ndash;28 mm</code> base white increases <b>+104.2%</b>, full-plate model-body white increases <b>+111.0%</b>, and CMY painted filament drops <b>-31.9%</b>.</p>
+
+<h3>10.3 PrusaSlicer &middot; Prusa XL 5T 0.4 &middot; 0.20mm SPEED</h3>
+<table>
+  <thead>
+    <tr><th>Benchmark Plate</th><th>Configuration</th><th class="num">Base Filament</th><th class="num">Painted Filaments</th><th class="num">Total</th><th class="num">Toolchanges</th><th class="num">Est. Time</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Geometric 2-pair</td><td>Old feature <code>100%</code></td><td class="num">29.09 g</td><td class="num">68.55 g</td><td class="num">97.64 g</td><td class="num">526</td><td class="num">5h 10m 30s</td></tr>
+    <tr><td>Geometric 2-pair</td><td>New feature <code>15%</code> smooth on</td><td class="num">54.57 g (+87.6%)</td><td class="num">42.18 g (-38.5%)</td><td class="num">96.74 g</td><td class="num">552 (+26)</td><td class="num">5h 06m 29s</td></tr>
+    <tr><td>Geometric 2-pair</td><td>New feature <code>0%</code> translucent</td><td class="num">55.88 g (+92.1%)</td><td class="num">38.07 g (-44.5%)</td><td class="num">93.96 g</td><td class="num">552 (+26)</td><td class="num">4h 54m 25s</td></tr>
+    <tr><td>Figurine Head &times;2</td><td>Old feature <code>100%</code></td><td class="num">28.72 g</td><td class="num">31.62 g</td><td class="num">60.34 g</td><td class="num">309</td><td class="num">3h 24m 24s</td></tr>
+    <tr><td>Figurine Head &times;2</td><td>New feature <code>0%</code> smooth on</td><td class="num">40.64 g (+41.5%)</td><td class="num">17.09 g (-46.0%)</td><td class="num">57.73 g</td><td class="num">319 (+10)</td><td class="num">3h 22m 18s</td></tr>
+    <tr><td>Torso &amp; Right Thigh, default Black #3</td><td>Old feature <code>100%</code></td><td class="num">72.89 g (36.6%)</td><td class="num">126.47 g (63.4%)</td><td class="num">199.36 g</td><td class="num">593</td><td class="num">11h 28m 35s</td></tr>
+    <tr><td>Torso &amp; Right Thigh, Paint base extruder = 2</td><td>New feature <code>0%</code> + Base <code>2</code></td><td class="num">106.19 g (+45.7%)</td><td class="num">83.09 g (-34.3%)</td><td class="num">189.28 g (-5.1%)</td><td class="num">615 (+22)</td><td class="num">11h 06m 25s</td></tr>
+  </tbody>
+</table>
+
+<h2>11. Get Involved &amp; Links</h2>
+<ul class="link-list">
+  <li><a href="https://github.com/GitRuozhi/BambuStudio/releases/latest">GitHub Download Bambu Studio Test Build</a></li>
+  <li><a href="https://github.com/GitRuozhi/OrcaSlicer/releases/latest">GitHub Download OrcaSlicer Test Build</a></li>
+  <li><a href="https://github.com/GitRuozhi/PrusaSlicer/releases/latest">GitHub Download PrusaSlicer Test Build</a></li>
+  <li><a href="https://cloud.orcaslicer.com/app/plugins/plugin-hub/45c9ecf6-f3eb-41fb-9952-67cb531247f6">Open OrcaSlicer Official Plugin Hub to Install Plugin</a></li>
+  <li><a href="https://pan.baidu.com/s/16jGcou1FPMfTgefv2o-CQw?pwd=nygg">Baidu Netdisk - Full Tech Guide + Test Builds + Plugin - nygg</a></li>
+  <li><a href="https://pan.quark.cn/s/f0d5da9f2ce6?pwd=36M5">Quark Netdisk - Full Tech Guide + Test Builds + Plugin - 36M5</a></li>
+  <li><a href="https://drive.google.com/drive/folders/1k517fMmH_MpuBgY43pe7rr5drbTtdQOO?usp=sharing">Google Drive - Full Tech Guide + Test Builds + Plugin</a></li>
+  <li><a href="https://github.com/bambulab/BambuStudio/issues/13866">GitHub Upstream Feature Request Bambu Studio Issue #13866</a></li>
+  <li><a href="https://github.com/bambulab/BambuStudio/pull/13867">GitHub Upstream Pull Request Bambu Studio PR #13867</a></li>
+  <li><a href="https://github.com/OrcaSlicer/OrcaSlicer/issues/18649">GitHub Upstream Feature Request OrcaSlicer Issue #18649</a></li>
+  <li><a href="https://github.com/OrcaSlicer/OrcaSlicer/pull/18651">GitHub Upstream Pull Request OrcaSlicer PR #18651</a></li>
+  <li><a href="https://github.com/prusa3d/PrusaSlicer/discussions/16579">GitHub Upstream Discussion PrusaSlicer Discussion #16579</a></li>
+  <li><a href="https://github.com/prusa3d/PrusaSlicer/pull/16580">GitHub Upstream Pull Request PrusaSlicer PR #16580</a></li>
+  <li><a href="https://github.com/GitRuozhi/slicer-paint-depth-plugins">GitHub Open-Source Repo Orca Plugin</a></li>
+  <li><a href="https://gitruozhi.github.io/slicer-paint-depth-plugins/FullGuide-ZH.html">GitHub Full Tech Guide Chinese</a></li>
+  <li><a href="https://gitruozhi.github.io/slicer-paint-depth-plugins/FullGuide-EN.html">GitHub Full Tech Guide English</a></li>
+  <li><a href="https://www.bilibili.com/opus/1285420365286211590">Bilibili Article cv54543508</a></li>
+</ul>
+
+</main>
+</body>
+</html>

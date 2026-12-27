@@ -4,97 +4,59 @@
 
 # Slicer Paint Depth Plugins · 多色切片「涂色深度」全平台插件仓库
 
-A slicer-agnostic plugin repository bringing **Multi-Color Paint Depth (V6)** — local adaptive interior thickness, dynamic even wall-line floor, dual-curve Z-axis smoothing (32-layer cap), top/bottom penetration layer protection & inner-corner beveling, and explicit base filament override — to 3D printing slicers **without compiling custom slicer binaries**.
+Slicer-agnostic plugin bringing **Multi-Color Paint Depth (`v1.2.0`)** to FFF slicers without custom builds: shared core (`core/`) + thin host adapters (`adapters/`) + zero-dependency single-file bundler (`tools/build_dist.py`).
 
-面向**所有切片软件**设计的多色表面涂色深度（Paint Depth）插件统一仓库：采用 **共享算法核心（`core/`）+ 切片软件薄适配层（`adapters/`）+ 零依赖单文件打包（`tools/build_dist.py`）** 架构。当前原生支持 OrcaSlicer 2.5.4+，同时为 Orca 衍生版、PrusaSlicer 3.0+、Bambu Studio、Cura 等切片软件预留标准适配接口与上游 API 跟踪——**今天暂未开放切片管线钩子的软件，只要未来 API 就绪即可直接复用核心引擎接入**。
+面向多款切片软件的「涂色深度」插件仓库。项目分两条线推进：
+- **三端原生 PR 版（`v1.1`）**：向 OrcaSlicer / Bambu Studio / PrusaSlicer 3.0 提交官方源码 PR，聚焦核心 4 参数以利早日合入。
+- **OrcaSlicer 插件版（`v1.2.0`，功能领先）**：免替换官方客户端、独立迭代，在完整对齐 `v1.1` 算法的基础上，独家提供**按耗材槽位区分深度与最小墙数**（含单对象子行覆写）。
+
+---
+
+## Why Provided in the Plugin First? · 为何「按耗材区分」先在插件中提供？
+
+- **中文**：涂色深度涉及底层切片算法，原生 PR 一次性改动过大不仅会增加官方审查难度、拉长审查时间，加入按耗材区分还会加深与着色系统的耦合、加大修改范围。因此三端原生 PR 先保持精简的四项基础参数，按耗材区分先在插件中提供；如果实在需要带这项高级功能的完整软件，可以联系作者。
+- **English**: Paint Depth touches core slicing algorithms; bundling per-filament controls into native PRs deepens coupling with the painting system, widens the diff, and lengthens upstream review. Native PRs therefore stay focused on the four core options while per-filament depth & min-walls is provided in the plugin first. Contact the author if you genuinely need a full standalone build with it.
 
 ---
 
 ## Slicer Support Matrix · 切片软件支持矩阵
 
-| Slicer / 切片软件 | Plugin Status | Required Hook / 关键能力 | Adapter & Notes |
-| :--- | :--- | :--- | :--- |
-| **OrcaSlicer 2.5.4+** | **Live & Verified ✅** | Python `SlicingPipelineCapabilityBase` (`Step.posSlice`) + C++ `ExPolygon` Clipper | [`adapters/orcaslicer`](adapters/orcaslicer/README.md) — single-file `paint_depth.py` · Native PR [#18651](https://github.com/OrcaSlicer/OrcaSlicer/pull/18651) |
-| **QIDI Studio / Elegoo Slicer / Anycubic Slicer Next / Creality Print** | **Auto-Ready on Upstream 2.5+ Sync 🟡** | Inherits OrcaSlicer 2.5+ Python plugin host once upstream is merged | [`adapters/orca_derivatives`](adapters/orca_derivatives/README.md) |
-| **PrusaSlicer 3.0+** | **Watching (API Gap) ⏳** | Lua 5.4 plugin API currently exposes only `project.plugin` + `printmodes` (no `posSlice` / `LayerRegion` hook yet) | [`adapters/prusaslicer`](adapters/prusaslicer/README.md) · Native PR [#16580](https://github.com/prusa3d/PrusaSlicer/pull/16580) |
-| **Bambu Studio** | **Watching (No SDK) ⏳** | Only closed network/camera plugins; no slicing-pipeline SDK yet | [`adapters/bambustudio`](adapters/bambustudio/README.md) · Native PR [#13867](https://github.com/bambulab/BambuStudio/pull/13867) |
-| **UltiMaker Cura 5.x+** | **Exploring 🧭** | Uranium Python + CuraEngine backend plugin hooks (different multi-extruder model vs facet painting) | [`adapters/cura`](adapters/cura/README.md) |
+| Slicer / 切片软件 | Plugin Status | Native PR (`v1.1`) & Notes |
+| :--- | :--- | :--- |
+| **OrcaSlicer 2.5.4+** | **Live · `v1.2.0` ✅** | [`adapters/orcaslicer`](adapters/orcaslicer/README.md) · 单文件 `paint_depth.py` · 独家按耗材区分 · PR [#18651](https://github.com/OrcaSlicer/OrcaSlicer/pull/18651) |
+| **QIDI / Elegoo / Anycubic / Creality** | **Auto-Ready 🟡** | [`adapters/orca_derivatives`](adapters/orca_derivatives/README.md) · 同步 Orca 2.5+ 插件宿主后即兼容 |
+| **PrusaSlicer 3.0+** | **API Gap ⏳** | [`adapters/prusaslicer`](adapters/prusaslicer/README.md) · Lua 5.4 暂未开放 `posSlice` · PR [#16580](https://github.com/prusa3d/PrusaSlicer/pull/16580) |
+| **Bambu Studio** | **No SDK ⏳** | [`adapters/bambustudio`](adapters/bambustudio/README.md) · 暂无切片管线插件接口 · PR [#13867](https://github.com/bambulab/BambuStudio/pull/13867) |
+| **UltiMaker Cura 5.x+** | **Exploring 🧭** | [`adapters/cura`](adapters/cura/README.md) · CuraEngine 后端插件调研中 |
 
-See [`docs/slicer-api-tracker.md`](docs/slicer-api-tracker.md) for detailed technical capability tracking across all slicers.
+Details: [`docs/slicer-api-tracker.md`](docs/slicer-api-tracker.md) · [`docs/architecture.md`](docs/architecture.md)
 
 ---
 
-## What Paint Depth Solves · 核心价值
+## Core Features · 核心能力
 
-1. **Eliminates dark bleed-through in translucent/transparent prints（解决透明/半透明件渗色发黑）**: Set Paint depth to `0%` so side paint stays strictly at the minimum outer wall lines while the entire interior remains clean base filament.
-2. **Saves colored accent filament（大幅节省特种/昂贵涂色料）**: Set Paint depth to `<= 15%` — thick cross-sections cut proportionally while thin necks, wrists, and ring walls stay protected via multiscale local adaptive thickness.
-3. **Smooth internal Z transitions（双曲线 32 层封顶平滑）**: Quarter-ellipse bowl for full-paint termination + $C^1$ cosine S-curve for side-wall seams, multi-color seams, and penetration bevels — zero harsh horizontal shelves or hollow air pockets.
-4. **Rescues dark-default painted `.3mf` models（拯救默认深色+表面涂浅色模型）**: Override **Base filament** to any existing slot on the object (e.g. skin tone) instead of letting dark default filament bleed through light painted shells.
+1. **消除透明/浅色渗色**：深度设 `0%`，涂色严格贴外墙，内部全归基色。
+2. **节省高价涂色料**：常规设 `≤15%`，厚处按比例减料，细颈薄壁自动保底不断裂。
+3. **双曲线 32 层平滑**：全涂色圆碗收口 + 侧壁/色界/台阶余弦 S 曲线，消除硬色阶。
+4. **基色覆盖**：指定已有槽位作内芯，拯救「默认深色+外涂浅色」模型。
+5. **按耗材区分深度与最小墙数（先在插件中提供）**：打开**「按耗材区分深度」**开关，按槽位独立设深度与最小墙数（如深色 `0% / 2 线` 防透黑、浅色 `0% / 6~8 线` 保遮盖、指定槽位 `100%` 原样保留）；单对象表也支持打开**「按耗材」**展开子行（`跟随前表` / 独立覆写）。
 
 ---
 
 ## Quick Start (OrcaSlicer 2.5.4+) · 快速使用
 
-### Option A: Subscribe from Official Orca Cloud Plugin Hub (Easiest / 官方商店一键订阅)
+- **官方插件商店一键订阅（推荐）**：👉 **[Paint Depth (Multi-Color) on Orca Cloud Plugin Hub](https://cloud.orcaslicer.com/app/plugins/plugin-hub/45c9ecf6-f3eb-41fb-9952-67cb531247f6)**
+- **离线单文件直装**：从 [GitHub Releases](https://github.com/GitRuozhi/slicer-paint-depth-plugins/releases/latest) 下载 `paint_depth.py` → Orca「插件 → 安装本地插件」。
+- **源码打包**：`python tools/build_dist.py` → `dist/orcaslicer/{paint_depth.py, paint_depth_any.py, orcaslicer-paint-depth-v1.2.0.zip}`。
 
-👉 **[Paint Depth (Multi-Color) on Orca Cloud Plugin Hub](https://cloud.orcaslicer.com/app/plugins/plugin-hub/45c9ecf6-f3eb-41fb-9952-67cb531247f6)**
-
-Open the link (or search `Paint Depth` inside OrcaSlicer's Plugin Hub) and click **Subscribe** — OrcaSlicer syncs and updates it automatically.
-
-### Option B: Download Prebuilt Single-File Plugin / 离线单文件直装
-
-Download `paint_depth.py` directly from [GitHub Releases](https://github.com/GitRuozhi/slicer-paint-depth-plugins/releases) (zero external dependencies) and install via **Plugins → Install local plugin**.
-
-### Option C: Build From Source / 从源码打包
-
-```bash
-python tools/build_dist.py
-# Generated artifacts:
-#   dist/orcaslicer/paint_depth.py
-#   dist/orcaslicer/paint_depth_any.py
-#   dist/orcaslicer/orcaslicer-paint-depth-v1.1.0.zip
-```
-
-### Enable & Use in OrcaSlicer 2.5.4+ / 启用步骤
-
-1. Enable **`Paint Depth (Multi-Color)`** in **Plugins（插件）**.
-2. Turn on **Advanced** mode（开启左侧 `工艺` 旁边的**高级**开关）, go to **Others（其他）→ Slicing Pipeline Plugin（切片流水线插件）**, and select **`Paint Depth`**.
-3. Click **Plugin Configuration（插件配置）** to configure:
-   - Minimalist 4-option global panel (`Paint depth`, `Paint minimum wall lines`, `Smooth paint depth transition`, `Paint base filament` with live color swatches; dependent options auto-hide at `100%`).
-   - Direct per-object list below showing every object on the plate — edit any value on an object row to override it directly, or click `↺` to follow global again.
-   - Auto-matches OrcaSlicer UI language (ZH / EN) and Light / Dark themes.
-
----
-
-## Repository Structure · 仓库架构
-
-```text
-slicer-paint-depth-plugins/
-├── core/paint_depth_core/     # Slicer-agnostic V6 algorithm, config, GeometryBackend protocol, HTML UI
-├── adapters/
-│   ├── orcaslicer/            # ✅ OrcaSlicer 2.5.4+ live adapter
-│   ├── orca_derivatives/      # 🟡 QIDI / Elegoo / Anycubic / Creality tracking & shim guide
-│   ├── prusaslicer/           # ⏳ PrusaSlicer 3.0 Lua capability probe & adapter spec
-│   ├── bambustudio/           # ⏳ Bambu Studio status & native PR reference
-│   └── cura/                  # 🧭 CuraEngine backend plugin exploration
-├── tools/build_dist.py        # Bundles core + adapter into zero-dependency single-file dist/
-├── tests/                     # Pure-Python core unit tests + OrcaSlicer symbol/e2e verification
-└── docs/                      # Architecture contract & living Slicer API tracker
-```
-
-See [`docs/architecture.md`](docs/architecture.md) for how to implement a new slicer adapter in ~100 lines of code.
+**启用**：激活插件 → 打开工艺栏**高级**开关 → **其他 → 切片流水线插件** 选 `Paint Depth` → 点 **插件配置**（全局 4 参数 + `按耗材区分深度` 耗材表 + 单对象表与按耗材子行，自动适配中英文与浅/深色主题）。
 
 ---
 
 ## Development & Testing · 开发与测试
 
 ```bash
-# Run pure-Python core + bundler tests (no slicer installation required)
 python -m unittest discover -s tests -p "test_core_unit.py" -v
-
-# Build distribution bundles
 python tools/build_dist.py
-
-# Verify OrcaSlicer 2.5.4+ DLL symbol compatibility (and optional live MCP A/B slice)
 python tests/test_orcaslicer_e2e.py --check-symbols
 ```

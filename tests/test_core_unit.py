@@ -1256,6 +1256,110 @@ class TestPaintDepthCore(unittest.TestCase):
         self.assertNotIn("测试版", html_zh)
         self.assertNotIn("按颜色区分深度", html_zh)
 
+    def test_bottom_penetration_full_paint_monotonic_bowl(self):
+        """Regression test: 100%-painted bottom penetration layers must NOT trigger fake upward base propagation."""
+        backend = RectGeometryBackend()
+        scale = 1_000_000
+        r = lambda x0, y0, x1, y1: (int(x0 * scale), int(y0 * scale), int(x1 * scale), int(y1 * scale))
+        full = r(0, 0, 40, 40)
+        left_base = r(0, 0, 20, 40)
+        right_paint = r(20, 0, 40, 40)
+        layers = []
+        for z in range(60):
+            if z < 40:
+                cdict = {4: [full]}
+            else:
+                cdict = {1: [left_base], 2: [right_paint]}
+            layers.append(
+                LayerInput(
+                    slice_z_mm=0.2 * (z + 1),
+                    height_mm=0.2,
+                    islands=[full],
+                    color_polys=cdict,
+                    wall_specs=[WallLineSpec(0.42, 0.45)],
+                )
+            )
+        obj = SlicerObjectInput(
+            name="BottomFullPaintBowl",
+            mm_to_scaled=float(scale),
+            layers=layers,
+            all_fids={1, 2, 4},
+            active_fids={1, 2, 4},
+            default_fid=1,
+            top_penetration_layers=5,
+            bottom_penetration_layers=5,
+        )
+        cfg = parse_config({"depth_percent": 15.0, "min_walls": 2, "smooth_transition": True})
+        res = run_paint_depth(obj, backend, cfg)
+        self.assertTrue(res.applied)
+        # Base area inside the 100%-painted bottom band (z=0..39) must be non-decreasing with z (smooth bowl downward from z=40,
+        # NEVER a pinched hourglass from a fake upward base at z=4!).
+        base_areas = [_rect_area_mm2(res.color_polys[z].get(1, []), scale) for z in range(40)]
+        for z in range(1, 40):
+            self.assertGreaterEqual(
+                base_areas[z] + 1e-3,
+                base_areas[z - 1],
+                f"Non-monotonic base area inside bottom band at z={z}: {base_areas[z - 1]:.2f} -> {base_areas[z]:.2f}",
+            )
+        # Bottom penetration layers (z=0..4) stay 100% solid painted with 0 base.
+        for z in range(5):
+            self.assertEqual(base_areas[z], 0.0)
+
+    def test_step6_source1_same_color_inner_corner_continuity(self):
+        """Regression test: upper same-color side wall landing on a painted step must bridge seamlessly across the inner corner."""
+        backend = RectGeometryBackend()
+        scale = 1_000_000
+        r = lambda x0, y0, x1, y1: (int(x0 * scale), int(y0 * scale), int(x1 * scale), int(y1 * scale))
+        # Lower wide stage [0..40] x [0..40], upper narrow stage [6..34] x [0..40] (step ledge on right [34..40])
+        wide_isl = r(0, 0, 40, 40)
+        narrow_isl = r(6, 0, 34, 40)
+        layers = []
+        for z in range(40):
+            if z < 20:
+                # Wide stage: left base [0..20], right yellow [20..40]
+                cdict = {1: [r(0, 0, 20, 40)], 2: [r(20, 0, 40, 40)]}
+                isl = wide_isl
+            else:
+                # Narrow stage: left base [6..20], right yellow [20..34]
+                cdict = {1: [r(6, 0, 20, 40)], 2: [r(20, 0, 34, 40)]}
+                isl = narrow_isl
+            layers.append(
+                LayerInput(
+                    slice_z_mm=0.2 * (z + 1),
+                    height_mm=0.2,
+                    islands=[isl],
+                    color_polys=cdict,
+                    wall_specs=[WallLineSpec(0.42, 0.45)],
+                )
+            )
+        obj = SlicerObjectInput(
+            name="SteppedInnerCorner",
+            mm_to_scaled=float(scale),
+            layers=layers,
+            all_fids={1, 2},
+            active_fids={1, 2},
+            default_fid=1,
+            top_penetration_layers=5,
+            bottom_penetration_layers=0,
+        )
+        cfg = parse_config({"depth_percent": 15.0, "min_walls": 2, "smooth_transition": True})
+        res = run_paint_depth(obj, backend, cfg)
+        self.assertTrue(res.applied)
+        # At z=19 (top layer of lower wide stage, right underneath z=20 narrow wall):
+        # Source 1 must extend yellow INWARD past X=34 to match the upper wall's inner edge (~X=31.9),
+        # instead of leaving a horizontal disconnection at X=34!
+        upper_min_x = min(p[0] for p in res.color_polys[20][2]) / scale
+        upper_steady_min_x = min(p[0] for p in res.color_polys[35][2]) / scale
+        step_top_min_x = min(p[0] for p in res.color_polys[19][2]) / scale
+        # Upper wall right above the step (z=20) must NOT be pinched thin vs steady upper wall (z=35)!
+        self.assertAlmostEqual(upper_min_x, upper_steady_min_x, delta=0.25)
+        self.assertLess(
+            step_top_min_x,
+            33.5,
+            f"Inner corner disconnected! z=19 yellow starts at X={step_top_min_x:.2f} (upper wall at X={upper_min_x:.2f})",
+        )
+        self.assertAlmostEqual(step_top_min_x, upper_min_x, delta=0.5)
+
 
 if __name__ == "__main__":
     unittest.main()

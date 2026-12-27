@@ -385,45 +385,46 @@ def apply_orca_paint_depth(ctx: Any, cfg: dict[str, Any]) -> str:
         stypes_z = layer_region_stypes[z]
         orig_z = layer_region_orig_polys[z]
 
-        # Identify primary base region (largest original bbox area, or first region with base_fid).
-        base_r_indices = [r_idx for r_idx, fid in enumerate(fids_z) if fid == base_fid]
-        primary_base_r_idx = -1
-        if base_r_indices:
+        # Identify primary region per filament (largest original bbox area, or first region with that fid).
+        primary_r_by_fid: dict[int, int] = {}
+        r_indices_by_fid: dict[int, list[int]] = {}
+        for r_idx, fid in enumerate(fids_z):
+            r_indices_by_fid.setdefault(fid, []).append(r_idx)
+        for fid, r_list in r_indices_by_fid.items():
             best_area = -1.0
-            for r_idx in base_r_indices:
+            best_r = r_list[0]
+            for r_idx in r_list:
                 area = _poly_bbox_area(backend, orig_z[r_idx])
                 if area > best_area:
                     best_area = area
-                    primary_base_r_idx = r_idx
+                    best_r = r_idx
+            primary_r_by_fid[fid] = best_r
 
-        target_base = result.color_polys[z].get(base_fid, [])
-        base_kept_by_r: dict[int, list[Any]] = {}
-        all_kept_base: list[Any] = []
-        for r_idx in base_r_indices:
-            kept = backend.intersect(orig_z[r_idx], target_base) if (orig_z[r_idx] and target_base) else []
-            base_kept_by_r[r_idx] = kept
-            if kept:
-                all_kept_base.extend(kept)
-        if target_base:
-            union_kept = backend.union(all_kept_base) if len(all_kept_base) > 1 else all_kept_base
-            gained_base = backend.diff(target_base, union_kept) if union_kept else list(target_base)
-        else:
-            gained_base = []
+        kept_by_r: dict[int, list[Any]] = {}
+        gained_by_fid: dict[int, list[Any]] = {}
+        for fid, r_list in r_indices_by_fid.items():
+            target_fid = result.color_polys[z].get(fid, [])
+            all_kept: list[Any] = []
+            for r_idx in r_list:
+                kept = backend.intersect(orig_z[r_idx], target_fid) if (orig_z[r_idx] and target_fid) else []
+                kept_by_r[r_idx] = kept
+                if kept:
+                    all_kept.extend(kept)
+            if target_fid:
+                union_kept = backend.union(all_kept) if len(all_kept) > 1 else all_kept
+                gained = backend.diff(target_fid, union_kept) if union_kept else list(target_fid)
+            else:
+                gained = []
+            if gained:
+                gained_by_fid[fid] = gained
 
         for r_idx, region in enumerate(regions):
             fid = fids_z[r_idx]
             st = stypes_z[r_idx]
-            if fid == base_fid:
-                new_polys = list(base_kept_by_r[r_idx])
-                if r_idx == primary_base_r_idx and gained_base:
-                    new_polys = backend.union(new_polys + gained_base) if new_polys else list(gained_base)
-            else:
-                target_fid = result.color_polys[z].get(fid, [])
-                new_polys = (
-                    backend.intersect(orig_z[r_idx], target_fid)
-                    if (orig_z[r_idx] and target_fid)
-                    else []
-                )
+            new_polys = list(kept_by_r.get(r_idx, []))
+            if r_idx == primary_r_by_fid.get(fid) and fid in gained_by_fid:
+                gained = gained_by_fid[fid]
+                new_polys = backend.union(new_polys + gained) if new_polys else list(gained)
             if new_polys:
                 region.slices.set(new_polys, st)
             else:

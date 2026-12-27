@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Paint Depth · 涂色深度完整技术原理</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #ffffff;
+  color: #1a1a1a;
+  font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-size: 15.5px;
+  line-height: 1.76;
+}
+main {
+  max-width: 860px;
+  margin: 42px auto 80px auto;
+  padding: 0 28px;
+}
+header.doc-header {
+  text-align: center;
+  padding-bottom: 18px;
+  margin-bottom: 24px;
+  border-bottom: 1.5px solid #1a1a1a;
+}
+header.doc-header h1 {
+  font-size: 1.85rem;
+  font-weight: 700;
+  line-height: 1.32;
+  margin: 0 0 10px 0;
+}
+header.doc-header .author {
+  margin: 0;
+  font-size: 1rem;
+  text-align: center;
+}
+header.doc-header .author a {
+  color: #1a1a1a;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+h2 {
+  font-size: 1.3rem;
+  font-weight: 700;
+  margin: 34px 0 12px 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #d0d0d0;
+  page-break-after: avoid;
+}
+h3 {
+  font-size: 1.08rem;
+  font-weight: 700;
+  margin: 24px 0 8px 0;
+  page-break-after: avoid;
+}
+p {
+  margin: 8px 0 12px 0;
+  text-align: justify;
+}
+ul, ol {
+  margin: 6px 0 14px 0;
+  padding-left: 1.6em;
+}
+li { margin: 5px 0; }
+code {
+  font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
+  font-size: 0.88em;
+  background: #f5f5f5;
+  padding: 0.08em 0.32em;
+}
+a {
+  color: #1a1a1a;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+}
+.equation {
+  text-align: center;
+  margin: 12px 0;
+  font-family: "Cambria Math", "Times New Roman", serif;
+  font-size: 1.04rem;
+}
+.math {
+  font-family: "Cambria Math", "Times New Roman", serif;
+  white-space: nowrap;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 14px 0 20px 0;
+  font-size: 0.92rem;
+  line-height: 1.52;
+}
+thead th {
+  border-top: 1.5px solid #1a1a1a;
+  border-bottom: 1.5px solid #1a1a1a;
+  padding: 7px 8px;
+  text-align: left;
+  font-weight: 700;
+  vertical-align: bottom;
+}
+tbody td {
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 0.5px solid #e2e2e2;
+}
+tbody tr:last-child td {
+  border-bottom: 1.5px solid #1a1a1a;
+}
+td.num, th.num {
+  text-align: center;
+  white-space: nowrap;
+}
+figure {
+  margin: 20px 0 24px 0;
+  text-align: center;
+  page-break-inside: avoid;
+}
+figure img {
+  display: block;
+  margin: 0 auto;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid #dcdcdc;
+}
+figcaption {
+  margin-top: 8px;
+  font-size: 0.9rem;
+  color: #333333;
+  line-height: 1.55;
+  text-align: justify;
+}
+.fig-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  align-items: start;
+  margin: 18px 0 24px 0;
+  page-break-inside: avoid;
+}
+.fig-pair figure { margin: 0; }
+.fig-pair img { max-height: 460px; }
+.plugin-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 18px;
+  align-items: center;
+  margin: 14px 0 18px 0;
+}
+.plugin-row img {
+  width: 96px;
+  height: 96px;
+  border: none;
+}
+ul.link-list {
+  list-style: disc;
+  margin: 10px 0 18px 0;
+  padding-left: 1.5em;
+}
+ul.link-list li {
+  margin: 6px 0;
+}
+@media print {
+  main { max-width: none; margin: 0; padding: 0; }
+  body { font-size: 10.5pt; line-height: 1.58; }
+}
+</style>
+</head>
+<body>
+<main>
+
+<header class="doc-header">
+  <h1>Paint Depth &middot; 涂色深度完整技术原理</h1>
+  <p class="author"><a href="https://github.com/GitRuozhi">GitRuozhi</a></p>
+</header>
+<ul class="link-list">
+  <li><a href="FullGuide-ZH.html">中文完整技术原理与实测报告（Full Tech Guide - Chinese）</a></li>
+  <li><a href="FullGuide-EN.html">English Full Technical Guide &amp; Benchmarks</a></li>
+  <li><a href="https://github.com/GitRuozhi/slicer-paint-depth-plugins">GitHub Repository &middot; slicer-paint-depth-plugins</a></li>
+</ul>
+
+</main>
+</body>
+</html>

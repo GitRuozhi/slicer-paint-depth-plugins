@@ -194,11 +194,16 @@ def run_paint_depth(
             if not islands[z]:
                 continue
             if top_n > 0:
-                top_exp = (
-                    islands[z]
-                    if z == num_layers - 1
-                    else opening_polys(backend, backend.diff(islands[z], islands[z + 1]), tb_open_r)
-                )
+                if z == num_layers - 1:
+                    top_exp = islands[z]
+                else:
+                    raw_top = backend.diff(islands[z], islands[z + 1])
+                    opened_top = opening_polys(backend, raw_top, tb_open_r) if raw_top else []
+                    top_exp = (
+                        backend.intersect(backend.offset(opened_top, 2 * tol), raw_top)
+                        if opened_top
+                        else []
+                    )
                 if top_exp:
                     for c in non_base_fids:
                         if c not in color_polys[z]:
@@ -214,11 +219,16 @@ def run_paint_depth(
                                 break
                             tb[c][k].extend(proj)
             if bot_n > 0:
-                bot_exp = (
-                    islands[z]
-                    if z == 0
-                    else opening_polys(backend, backend.diff(islands[z], islands[z - 1]), tb_open_r)
-                )
+                if z == 0:
+                    bot_exp = islands[z]
+                else:
+                    raw_bot = backend.diff(islands[z], islands[z - 1])
+                    opened_bot = opening_polys(backend, raw_bot, tb_open_r) if raw_bot else []
+                    bot_exp = (
+                        backend.intersect(backend.offset(opened_bot, 2 * tol), raw_bot)
+                        if opened_bot
+                        else []
+                    )
                 if bot_exp:
                     for c in non_base_fids:
                         if c not in color_polys[z]:
@@ -301,10 +311,10 @@ def run_paint_depth(
         if cancelled_fn():
             return PaintDepthResult(cancelled=True, total_layers=num_layers, message="cancelled")
 
-        has_any_non_base = any(bool(side_color_polys[z].get(c)) for c in non_base_fids)
-        active_cuttable_z = [c for c in cuttable_fids if side_color_polys[z].get(c)]
+        has_any_non_base_full = any(bool(color_polys[z].get(c)) for c in non_base_fids)
+        active_cuttable_z = [c for c in cuttable_fids if color_polys[z].get(c)]
         has_cuttable = bool(active_cuttable_z)
-        layer_has_paint[z] = has_any_non_base if is_uniform_depth else has_cuttable
+        layer_has_paint[z] = has_any_non_base_full if is_uniform_depth else has_cuttable
 
         if is_uniform_depth:
             d_min, min_core_r = compute_layer_wall_metrics(
@@ -339,7 +349,7 @@ def run_paint_depth(
             if len(raw_core[z]) > 1:
                 raw_core[z] = backend.union(raw_core[z])
             if smooth_transition and safe_inner[z]:
-                if not has_any_non_base:
+                if not has_any_non_base_full:
                     raw_body_in_safe[z] = list(safe_inner[z])
                 else:
                     body_z = list(color_polys[z].get(base_fid, []))
@@ -419,14 +429,14 @@ def run_paint_depth(
                 if len(raw_core_by_color[c][z]) > 1:
                     raw_core_by_color[c][z] = backend.union(raw_core_by_color[c][z])
                 if raw_core_by_color[c][z]:
-                    reclaimed_c = backend.intersect(side_color_polys[z][c], raw_core_by_color[c][z])
+                    reclaimed_c = backend.intersect(color_polys[z][c], raw_core_by_color[c][z])
                     if reclaimed_c:
                         body_z.extend(reclaimed_c)
             if len(body_z) > 1:
                 body_z = backend.union(body_z)
             actual_raw_base[z] = body_z
             if smooth_transition and safe_inner[z]:
-                if not has_any_non_base:
+                if not has_any_non_base_full:
                     raw_body_in_safe[z] = list(safe_inner[z])
                 elif body_z:
                     raw_body_in_safe[z] = backend.intersect(body_z, safe_inner[z])
@@ -443,7 +453,7 @@ def run_paint_depth(
             safe_next_c = safe_inner[z_next] if is_uniform_depth else safe_inner_by_color[c][z_next]
             if not safe_next_c:
                 continue
-            seg_next = side_color_polys[z_next].get(c)
+            seg_next = color_polys[z_next].get(c)
             if not seg_next:
                 continue
             tb_z0 = tb[c][z0]
@@ -580,7 +590,7 @@ def run_paint_depth(
             for z in range(num_layers):
                 if not fence_c[z]:
                     continue
-                seg_c = side_color_polys[z].get(c)
+                seg_c = color_polys[z].get(c)
                 if not seg_c:
                     continue
                 if is_cut:
@@ -702,12 +712,21 @@ def run_paint_depth(
             if not any(tb_c):
                 continue
 
-            painted_islands: list[list[Any]] = [
-                filter_overlapping_islands(backend, islands[z], side_color_polys[z][c])
-                if side_color_polys[z].get(c)
-                else []
-                for z in range(num_layers)
-            ]
+            painted_islands: list[list[Any]] = []
+            for z in range(num_layers):
+                p_isl: list[Any] = []
+                side_cz = side_color_polys[z].get(c)
+                full_cz = color_polys[z].get(c)
+                if full_cz:
+                    for isl in islands[z]:
+                        if side_cz and backend.intersect([isl], side_cz):
+                            p_isl.append(isl)
+                        else:
+                            inner_i = backend.offset([isl], -rim_eps)
+                            rim_i = backend.diff([isl], inner_i) if inner_i else [isl]
+                            if backend.intersect(full_cz, rim_i):
+                                p_isl.append(isl)
+                painted_islands.append(p_isl)
 
             for z0 in range(num_layers):
                 if cancelled_fn():
@@ -715,7 +734,7 @@ def run_paint_depth(
                 if not tb_c[z0] or not islands[z0]:
                     continue
 
-                side_z0_all = side_color_polys[z0].get(c, [])
+                side_z0_all = color_polys[z0].get(c, [])
                 for island_z0 in islands[z0]:
                     if cancelled_fn():
                         return PaintDepthResult(cancelled=True, total_layers=num_layers, message="cancelled")
@@ -746,7 +765,8 @@ def run_paint_depth(
                     if not closed_z0_isl:
                         continue
 
-                    inner_core_z0 = backend.diff([island_z0], closed_z0_isl)
+                    raw_inner_z0 = backend.diff([island_z0], closed_z0_isl)
+                    inner_core_z0 = opening_polys(backend, raw_inner_z0, tol) if raw_inner_z0 else []
 
                     for direction in (-1, +1):
                         if cancelled_fn():
@@ -754,7 +774,7 @@ def run_paint_depth(
                         z_next = z0 + direction
                         if z_next < 0 or z_next >= num_layers:
                             continue
-                        if not side_color_polys[z_next].get(c) or not base_available[z_next]:
+                        if not painted_islands[z_next] or not base_available[z_next]:
                             continue
 
                         raw_cap_z = z0 + direction * K_MAX_PAINT_SMOOTH_LAYERS
@@ -764,14 +784,19 @@ def run_paint_depth(
 
                         # Source 1: Same-color inner-corner continuity across a painted geometry step.
                         z_prev = z0 - direction
+                        prev_c_polys = (
+                            (side_color_polys[z_prev].get(c) or color_polys[z_prev].get(c))
+                            if 0 <= z_prev < num_layers and painted_islands[z_prev]
+                            else None
+                        )
                         if (
-                            0 <= z_prev < num_layers
-                            and side_color_polys[z_prev].get(c)
+                            prev_c_polys
                             and side_z0_isl
+                            and painted_islands[z0]
                             and base_available[z0]
                             and (not tb_c[z_prev] or bool(backend.diff(tb_island, tb_c[z_prev])))
                         ):
-                            side_prev = side_color_polys[z_prev][c]
+                            side_prev = prev_c_polys
                             touch = backend.intersect(side_prev, backend.offset(tb_island, touch_eps))
                             if touch:
                                 adj_wall = filter_overlapping_islands(backend, side_prev, touch)
@@ -793,7 +818,8 @@ def run_paint_depth(
                                         if corner_z0
                                         else []
                                     )
-                                    inner_core_c = backend.diff([island_z0], corner_z0) if jump_c else []
+                                    raw_inner_c = backend.diff([island_z0], corner_z0) if jump_c else []
+                                    inner_core_c = opening_polys(backend, raw_inner_c, tol) if raw_inner_c else []
                                     r_jump_c = max_inscribed_radius(backend, jump_c, 0, tol) if inner_core_c else 0
                                     if r_jump_c > tol:
                                         width_sc = 2 * r_jump_c
@@ -820,11 +846,9 @@ def run_paint_depth(
                                                 h_mm = abs(float(layers[z].slice_z_mm) - z0_mm)
                                                 if h_mm >= dome_h_c:
                                                     break
-                                                if not side_color_polys[z].get(c) or not base_available[z]:
+                                                if not painted_islands[z] or not base_available[z]:
                                                     break
                                                 p_isl_z = painted_islands[z]
-                                                if not p_isl_z:
-                                                    break
                                                 t = h_mm / dome_h_c
                                                 erosion = int(round(width_sc * 0.5 * (1.0 - math.cos(math.pi * t))))
                                                 exp_core = (
@@ -891,11 +915,9 @@ def run_paint_depth(
                             h_mm = abs(float(layers[z].slice_z_mm) - z0_mm)
                             if h_mm >= dome_h:
                                 break
-                            if not side_color_polys[z].get(c) or not base_available[z]:
+                            if not painted_islands[z] or not base_available[z]:
                                 break
                             p_isl_z = painted_islands[z]
-                            if not p_isl_z:
-                                break
                             t = h_mm / dome_h
                             erosion = int(round(width_sc * 0.5 * (1.0 - math.cos(math.pi * t))))
                             exp_core = backend.offset(inner_core_z0, erosion) if erosion > 0 else inner_core_z0
