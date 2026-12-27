@@ -37,6 +37,8 @@ from paint_depth_core import (  # noqa: E402
     LayerInput,
     SlicerObjectInput,
     compute_layer_wall_metrics,
+    get_effective_filament_depth,
+    has_any_active_paint_depth,
     normalize_min_walls,
     parse_bool,
     parse_config,
@@ -1007,6 +1009,209 @@ class TestPaintDepthCore(unittest.TestCase):
             self.assertEqual(mod._nozzle_for_fid([0.4, 0.6], 1), 0.4)
             self.assertEqual(mod._nozzle_for_fid([0.4, 0.6], 2), 0.6)
             self.assertEqual(mod._nozzle_for_fid([0.4, 0.6], 5), 0.4)
+
+    def test_per_filament_config_sanitization_and_object_override(self):
+        cfg = parse_config(
+            {
+                "depth_percent": 100,
+                "filament_depth_overrides": {
+                    "2": -10,
+                    3: 145,
+                    "0": 10,
+                    "-1": 10,
+                    "abc": 15,
+                    "4": float("nan"),
+                    "5": True,
+                    "6": 40.5,
+                },
+                "object_overrides_map": {
+                    "Untouched_100": {"depth_percent": 100},
+                    "Shallow_Obj": {"depth_percent": 5},
+                },
+            }
+        )
+        self.assertEqual(cfg["filament_depth_overrides"], {"2": 0.0, "3": 100.0, "6": 40.5})
+        self.assertTrue(has_any_active_paint_depth(cfg))
+        self.assertEqual(get_effective_filament_depth(cfg, 2), 0.0)
+        self.assertEqual(get_effective_filament_depth(cfg, 3), 100.0)
+        self.assertEqual(get_effective_filament_depth(cfg, 4), 100.0)
+        self.assertEqual(get_effective_filament_depth(cfg, 6), 40.5)
+
+        # Explicitly overriding an object to 100% disables Paint Depth on that object.
+        obj_off = resolve_object_config(cfg, "Untouched_100")
+        self.assertEqual(obj_off["filament_depth_overrides"], {})
+        self.assertFalse(has_any_active_paint_depth(obj_off))
+
+        # Non-100% object override preserves per-filament overrides cleanly without mutating base_cfg.
+        obj_on = resolve_object_config(cfg, "Shallow_Obj")
+        self.assertEqual(obj_on["depth_percent"], 5.0)
+        self.assertEqual(obj_on["filament_depth_overrides"], {"2": 0.0, "3": 100.0, "6": 40.5})
+
+    def test_per_filament_xy_different_depths_and_100pct_untouched(self):
+        scale = 1_000_000
+        backend = RectGeometryBackend()
+
+        def r(x0, y0, x1, y1):
+            return (int(x0 * scale), int(y0 * scale), int(x1 * scale), int(y1 * scale))
+
+        # 40x40 mm island: base (fid=1) on bottom strip y=[0, 8],
+        # fid=2 on left side x=[0, 20], y=[8, 40], fid=3 on right side x=[20, 40], y=[8, 40].
+        island = r(0, 0, 40, 40)
+        base_orig = [r(0, 0, 40, 8)]
+        f2_orig = [r(0, 8, 20, 40)]
+        f3_orig = [r(20, 8, 40, 40)]
+        orig_f2_area = _rect_area_mm2(f2_orig, scale)
+        orig_f3_area = _rect_area_mm2(f3_orig, scale)
+
+        layers = [
+            LayerInput(
+                slice_z_mm=0.2 * (z + 1),
+                height_mm=0.2,
+                islands=[island],
+                color_polys={1: list(base_orig), 2: list(f2_orig), 3: list(f3_orig)},
+                wall_specs=[WallLineSpec(0.42, 0.45)],
+            )
+            for z in range(8)
+        ]
+        obj = SlicerObjectInput(
+            name="PerFilamentXY",
+            mm_to_scaled=scale,
+            layers=layers,
+            all_fids={1, 2, 3},
+            active_fids={1, 2, 3},
+            default_fid=1,
+            top_penetration_layers=0,
+            bottom_penetration_layers=0,
+        )
+
+        # Case A: fid=2 at 0% (minimal shell) vs fid=3 at 40% (deeper shell).
+        cfg_a = parse_config(
+            {
+                "depth_percent": 15.0,
+                "min_walls": 2,
+                "smooth_transition": False,
+                "filament_depth_overrides": {"2": 0.0, "3": 40.0},
+            }
+        )
+        res_a = run_paint_depth(obj, backend, cfg_a)
+        self.assertTrue(res_a.applied)
+        f2_area_a = _rect_area_mm2(res_a.color_polys[4][2], scale)
+        f3_area_a = _rect_area_mm2(res_a.color_polys[4][3], scale)
+        self.assertLess(f2_area_a, orig_f2_area * 0.25)
+        self.assertLess(f3_area_a, orig_f3_area)
+        self.assertGreater(f3_area_a, f2_area_a * 2.5)
+        self.assertIn("per_filament=[#2=0%, #3=40%]", res_a.message)
+
+        # Case B: Global 100% (off), ONLY fid=2 overridden to 0% -> fid=3 MUST remain 100% untouched.
+        cfg_b = parse_config(
+            {
+                "depth_percent": 100.0,
+                "min_walls": 2,
+                "smooth_transition": False,
+                "filament_depth_overrides": {"2": 0.0},
+            }
+        )
+        res_b = run_paint_depth(obj, backend, cfg_b)
+        self.assertTrue(res_b.applied)
+        f2_area_b = _rect_area_mm2(res_b.color_polys[4][2], scale)
+        f3_area_b = _rect_area_mm2(res_b.color_polys[4][3], scale)
+        self.assertLess(f2_area_b, orig_f2_area * 0.25)
+        self.assertAlmostEqual(f3_area_b, orig_f3_area, places=3)
+
+    def test_per_filament_z_smoothing_and_no_phantom_base(self):
+        scale = 1_000_000
+        backend = RectGeometryBackend()
+
+        def r(x0, y0, x1, y1):
+            return (int(x0 * scale), int(y0 * scale), int(x1 * scale), int(y1 * scale))
+
+        # 40x40 mm tower: layers 0..9 painted fid=2 (0% depth), layers 10..29 painted fid=3 (40% depth),
+        # with base (fid=1) exposed along y=[0, 6] on every layer.
+        island = r(0, 0, 40, 40)
+        layers = []
+        for z in range(30):
+            paint_fid = 2 if z < 10 else 3
+            layers.append(
+                LayerInput(
+                    slice_z_mm=0.2 * (z + 1),
+                    height_mm=0.2,
+                    islands=[island],
+                    color_polys={1: [r(0, 0, 40, 6)], paint_fid: [r(0, 6, 40, 40)]},
+                    wall_specs=[WallLineSpec(0.42, 0.45)],
+                )
+            )
+        obj = SlicerObjectInput(
+            name="PerFilamentZ",
+            mm_to_scaled=scale,
+            layers=layers,
+            all_fids={1, 2, 3},
+            active_fids={1, 2, 3},
+            default_fid=1,
+            top_penetration_layers=0,
+            bottom_penetration_layers=0,
+        )
+        cfg = parse_config(
+            {
+                "depth_percent": 15.0,
+                "min_walls": 2,
+                "smooth_transition": True,
+                "filament_depth_overrides": {"2": 0.0, "3": 40.0},
+            }
+        )
+        res = run_paint_depth(obj, backend, cfg)
+        self.assertTrue(res.applied)
+        f3_seam = _rect_area_mm2(res.color_polys[10][3], scale)
+        f3_mid = _rect_area_mm2(res.color_polys[14][3], scale)
+        f3_steady = _rect_area_mm2(res.color_polys[28][3], scale)
+        self.assertLess(f3_seam, f3_mid)
+        self.assertLess(f3_mid, f3_steady)
+
+        # Purely multi-color island (zero base exposure anywhere on island, fid=1 only on a separate island)
+        # must NOT inject phantom base core when switching between fid=2 (0%) and fid=3 (40%).
+        isl_a = r(0, 0, 30, 30)
+        isl_b = r(60, 0, 90, 30)
+        layers_pure = []
+        for z in range(16):
+            paint_fid = 2 if z < 8 else 3
+            layers_pure.append(
+                LayerInput(
+                    slice_z_mm=0.2 * (z + 1),
+                    height_mm=0.2,
+                    islands=[isl_a, isl_b],
+                    color_polys={1: [isl_b], paint_fid: [isl_a]},
+                    wall_specs=[WallLineSpec(0.42, 0.45)],
+                )
+            )
+        obj_pure = SlicerObjectInput(
+            name="PureMultiNoPhantom",
+            mm_to_scaled=scale,
+            layers=layers_pure,
+            all_fids={1, 2, 3},
+            active_fids={1, 2, 3},
+            default_fid=1,
+            top_penetration_layers=0,
+            bottom_penetration_layers=0,
+        )
+        res_pure = run_paint_depth(obj_pure, backend, cfg)
+        self.assertFalse(res_pure.applied)
+
+    def test_per_filament_ui_contains_beta_section(self):
+        html_zh = render_config_ui(
+            DEFAULTS,
+            host_bridge="orca",
+            scene_data={
+                "objects": [{"name": "Cube", "painted": True, "extruder": 1}],
+                "filaments": [
+                    {"slot": 1, "color": "#FFFFFF", "label": "White"},
+                    {"slot": 2, "color": "#111111", "label": "Black"},
+                ],
+                "language": "zh_CN",
+            },
+        )
+        self.assertIn("fil-section", html_zh)
+        self.assertIn("filament_depth_overrides", html_zh)
+        self.assertIn("按颜色区分深度", html_zh)
+        self.assertIn("测试版", html_zh)
 
 
 if __name__ == "__main__":

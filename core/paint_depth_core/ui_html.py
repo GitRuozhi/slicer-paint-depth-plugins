@@ -197,6 +197,71 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
   }
   .swatch.follow { background: linear-gradient(135deg, #c8d1da 50%, transparent 50%); }
 
+  /* Collapsible per-filament depth overrides (experimental MVP) */
+  .fil-section {
+    margin-top: 15px;
+    padding-top: 12px;
+    border-top: 1px solid var(--divider);
+  }
+  .fil-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  .fil-toggle:hover { color: var(--fg); }
+  .fil-toggle-left { display: inline-flex; align-items: center; gap: 6px; }
+  .fil-chevron {
+    display: inline-block;
+    font-size: 10px;
+    transition: transform 0.14s;
+  }
+  .fil-section.is-open .fil-chevron { transform: rotate(90deg); }
+  .fil-badge {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 9px;
+    background: var(--surface);
+    border: 1px solid var(--border-ui);
+    color: var(--muted);
+  }
+  .fil-list {
+    margin-top: 8px;
+    border: 1px solid var(--divider);
+    border-radius: 7px;
+    overflow: hidden;
+    display: none;
+  }
+  .fil-section.is-open .fil-list { display: block; }
+  .fil-row {
+    display: grid;
+    grid-template-columns: minmax(150px, 1fr) auto 76px 26px;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--divider);
+    transition: background 0.12s;
+  }
+  .fil-row:last-child { border-bottom: none; }
+  .fil-row:hover { background: var(--surface); }
+  .fil-row.is-custom { background: var(--active-row); }
+  .fil-row:not(.is-custom) .cell-ctrl { opacity: 0.55; }
+  .fil-row:not(.is-custom):hover .cell-ctrl { opacity: 0.92; }
+  .fil-row.is-custom .obj-dot { background: var(--accent); }
+  .fil-row.is-custom .btn-reset-row { visibility: visible; }
+  .fil-row input[type="number"] { width: 54px; height: 25px; padding: 0 5px; font-size: 12px; text-align: right; }
+
   /* Direct per-object list */
   .obj-section {
     margin-top: 16px;
@@ -344,6 +409,18 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     </div>
   </div>
 
+  <div class="fil-section" id="fil-section" style="display:none;">
+    <button type="button" class="fil-toggle" id="fil-toggle" aria-expanded="false">
+      <span class="fil-toggle-left">
+        <span class="fil-chevron">▶</span>
+        <span id="lbl-filaments"></span>
+        <span class="fil-badge" id="lbl-fil-beta"></span>
+      </span>
+      <span class="obj-count" id="fil-count"></span>
+    </button>
+    <div class="fil-list" id="fil-list"></div>
+  </div>
+
   <div class="obj-section" id="obj-section" style="display:none;">
     <div class="obj-head">
       <span class="obj-title" id="lbl-objects"></span>
@@ -382,6 +459,9 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     tipBase: "0 = 跟随对象默认耗材；指定第 k 号耗材作内芯（须已存在于该对象上）。",
     followObj: "跟随对象",
     slotLabel: function (s, lbl) { return "#" + s + " " + (lbl || ("耗材 " + s)); },
+    filaments: "按颜色区分深度",
+    filBeta: "测试版",
+    tipFilaments: "可选：为单个耗材槽位单独设置涂色深度（如深色设 0% 防透影，浅色设 30%~100% 保遮盖）；未设置则跟随全局深度。",
     objects: "单对象设置",
     customCount: function (n) { return n + " 个已自定义"; },
     colObj: "对象", colDepth: "深度", colWalls: "墙线", colSmooth: "平滑", colBase: "基色",
@@ -400,6 +480,9 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     tipBase: "0 = follow object default; pick slot k to override interior core (must already exist on the object).",
     followObj: "Follow object",
     slotLabel: function (s, lbl) { return "#" + s + " " + (lbl || ("Slot " + s)); },
+    filaments: "Per-filament depth",
+    filBeta: "Beta",
+    tipFilaments: "Optional: set individual paint depth per filament slot (e.g. 0% for dark colors to prevent bleed, higher/100% for weak-opacity colors); unset slots follow global depth.",
     objects: "Per-object overrides",
     customCount: function (n) { return n + " custom"; },
     colObj: "Object", colDepth: "Depth", colWalls: "Walls", colSmooth: "Smooth", colBase: "Base",
@@ -445,6 +528,9 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
   el("unit-walls").textContent = T.unitWalls;
   el("lbl-smooth").textContent = T.smooth; el("lbl-smooth").title = T.tipSmooth;
   el("lbl-base").textContent = T.base;     el("lbl-base").title = T.tipBase;
+  el("lbl-filaments").textContent = T.filaments;
+  el("lbl-fil-beta").textContent = T.filBeta;
+  el("fil-toggle").title = T.tipFilaments;
   el("lbl-objects").textContent = T.objects;
   el("save").textContent = T.save;
 
@@ -456,11 +542,14 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
 
   var state = {
     global: { depth_percent: 15, min_walls: 2, smooth_transition: true, base_filament: 0 },
+    filamentDepths: {},       // slot string ("1", "2", ...) currently on plate -> depth_percent
+    extraFilamentDepths: {},  // slot strings beyond current plate filament count (preserved losslessly)
     overrides: {},  // exact object name -> { depth_percent, min_walls, smooth_transition, base_filament }
     extraMap: {},   // exact object names not currently on plate (preserved losslessly)
     extraLines: []  // legacy wildcard/comment lines
   };
   var pendingSave = false;
+  var filPanelTouched = false;
 
   function fillBaseSelect(sel, selectedVal) {
     sel.innerHTML = "";
@@ -571,7 +660,189 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     return out;
   }
 
+  var filControls = {}; // slot string -> { row, inp, qbtns }
   var rowControls = {}; // exact object name -> { row, depth, walls, smooth, base, sw }
+
+  function hasActiveFilamentOverride() {
+    var keys = Object.keys(state.filamentDepths);
+    for (var i = 0; i < keys.length; i++) {
+      if (Number(state.filamentDepths[keys[i]]) < 100) return true;
+    }
+    var extraKeys = Object.keys(state.extraFilamentDepths);
+    for (var j = 0; j < extraKeys.length; j++) {
+      if (Number(state.extraFilamentDepths[extraKeys[j]]) < 100) return true;
+    }
+    return false;
+  }
+
+  function serializeFilamentDepths() {
+    var out = {};
+    Object.keys(state.extraFilamentDepths).forEach(function (k) {
+      out[k] = clamp(numOr(state.extraFilamentDepths[k], state.global.depth_percent), 0, 100);
+    });
+    Object.keys(state.filamentDepths).forEach(function (k) {
+      out[k] = clamp(numOr(state.filamentDepths[k], state.global.depth_percent), 0, 100);
+    });
+    return out;
+  }
+
+  function updateFilamentCount() {
+    var n = Object.keys(state.filamentDepths).length;
+    var cEl = el("fil-count");
+    if (n > 0) {
+      cEl.textContent = T.customCount(n);
+      cEl.style.display = "inline-block";
+    } else {
+      cEl.style.display = "none";
+    }
+  }
+
+  function syncFollowFilamentRowsToGlobal() {
+    filaments.forEach(function (f) {
+      var key = String(Number(f.slot));
+      if (Object.prototype.hasOwnProperty.call(state.filamentDepths, key)) return;
+      var fc = filControls[key];
+      if (!fc) return;
+      fc.inp.value = String(state.global.depth_percent);
+      fc.qbtns.forEach(function (b) { b.classList.remove("active"); });
+    });
+  }
+
+  function setFilamentSectionOpen(open) {
+    var sec = el("fil-section");
+    sec.classList.toggle("is-open", !!open);
+    el("fil-toggle").setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  function renderFilamentList() {
+    var sec = el("fil-section");
+    if (!filaments.length) {
+      sec.style.display = "none";
+      return;
+    }
+    sec.style.display = "block";
+    var list = el("fil-list");
+    list.innerHTML = "";
+    filControls = {};
+    var ro = !!context.readOnly;
+
+    filaments.forEach(function (f) {
+      var slotNum = Number(f.slot);
+      var key = String(slotNum);
+      var hasOv = Object.prototype.hasOwnProperty.call(state.filamentDepths, key);
+      var curVal = hasOv ? state.filamentDepths[key] : state.global.depth_percent;
+
+      var row = document.createElement("div");
+      row.className = "fil-row" + (hasOv ? " is-custom" : "");
+
+      var cName = document.createElement("div");
+      cName.className = "obj-name-wrap";
+      var dot = document.createElement("span");
+      dot.className = "obj-dot";
+      var sw = document.createElement("span");
+      updateSwatch(sw, slotNum);
+      var nm = document.createElement("span");
+      nm.className = "obj-name";
+      var lblText = T.slotLabel(slotNum, f.label);
+      nm.textContent = lblText;
+      nm.title = lblText;
+      cName.appendChild(dot);
+      cName.appendChild(sw);
+      cName.appendChild(nm);
+      row.appendChild(cName);
+
+      var qWrap = document.createElement("div");
+      qWrap.className = "cell-ctrl qlinks";
+      var qbtns = [];
+      [0, 15, 100].forEach(function (preset) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "qlink" + (hasOv && Number(curVal) === preset ? " active" : "");
+        b.textContent = preset + "%";
+        b.disabled = ro;
+        qWrap.appendChild(b);
+        qbtns.push(b);
+      });
+      row.appendChild(qWrap);
+
+      var cDepth = document.createElement("div");
+      cDepth.className = "cell-ctrl num-unit";
+      var inp = document.createElement("input");
+      inp.type = "number"; inp.min = "0"; inp.max = "100"; inp.step = "1";
+      inp.value = String(curVal);
+      inp.disabled = ro;
+      var uPct = document.createElement("span"); uPct.className = "unit"; uPct.textContent = "%";
+      cDepth.appendChild(inp); cDepth.appendChild(uPct);
+      row.appendChild(cDepth);
+
+      var btnReset = document.createElement("button");
+      btnReset.type = "button";
+      btnReset.className = "btn-reset-row";
+      btnReset.textContent = "↺";
+      btnReset.title = T.resetRow;
+      btnReset.disabled = ro;
+      row.appendChild(btnReset);
+
+      function updateQActive(val, isCustom) {
+        qbtns.forEach(function (b, idx) {
+          var preset = [0, 15, 100][idx];
+          b.classList.toggle("active", !!isCustom && Number(val) === preset);
+        });
+      }
+
+      function setCustomDepth(val, syncInput) {
+        var clamped = clamp(val, 0, 100);
+        state.filamentDepths[key] = clamped;
+        row.classList.add("is-custom");
+        if (syncInput) inp.value = String(clamped);
+        updateQActive(clamped, true);
+        updateFilamentCount();
+        el("deps").classList.toggle("hidden", state.global.depth_percent >= 100 && !hasActiveFilamentOverride());
+        pendingSave = false;
+        el("status").textContent = "";
+      }
+
+      qbtns.forEach(function (b, idx) {
+        var preset = [0, 15, 100][idx];
+        b.addEventListener("click", function () {
+          if (ro) return;
+          setCustomDepth(preset, true);
+        });
+      });
+
+      inp.addEventListener("input", function () {
+        var d = numOr(this.value, NaN);
+        if (!Number.isFinite(d)) return;
+        setCustomDepth(d, false);
+      });
+      inp.addEventListener("blur", function () {
+        var d = numOr(this.value, NaN);
+        if (!Number.isFinite(d)) {
+          this.value = String(Object.prototype.hasOwnProperty.call(state.filamentDepths, key) ? state.filamentDepths[key] : state.global.depth_percent);
+          return;
+        }
+        setCustomDepth(d, true);
+      });
+      btnReset.addEventListener("click", function () {
+        delete state.filamentDepths[key];
+        row.classList.remove("is-custom");
+        inp.value = String(state.global.depth_percent);
+        updateQActive(state.global.depth_percent, false);
+        updateFilamentCount();
+        el("deps").classList.toggle("hidden", state.global.depth_percent >= 100 && !hasActiveFilamentOverride());
+        pendingSave = false;
+        el("status").textContent = "";
+      });
+
+      list.appendChild(row);
+      filControls[key] = { row: row, inp: inp, qbtns: qbtns };
+    });
+
+    updateFilamentCount();
+    if (!filPanelTouched) {
+      setFilamentSectionOpen(Object.keys(state.filamentDepths).length > 0);
+    }
+  }
 
   function updateCustomCount() {
     var n = Object.keys(state.overrides).length;
@@ -789,10 +1060,11 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     fillBaseSelect(el("s-base"), state.global.base_filament);
     updateSwatch(el("base-swatch"), state.global.base_filament);
 
-    el("deps").classList.toggle("hidden", d >= 100);
-    document.querySelectorAll(".qlink").forEach(function (btn) {
+    el("deps").classList.toggle("hidden", d >= 100 && !hasActiveFilamentOverride());
+    document.querySelectorAll(".qlink[data-depth]").forEach(function (btn) {
       btn.classList.toggle("active", Number(btn.dataset.depth) === Number(d));
     });
+    syncFollowFilamentRowsToGlobal();
     syncFollowRowsToGlobal();
   }
 
@@ -804,6 +1076,25 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
       smooth_transition: parseBool(c.smooth_transition, !!DEFAULTS.smooth_transition),
       base_filament: normBase(c.base_filament, DEFAULTS.base_filament)
     };
+
+    state.filamentDepths = {};
+    state.extraFilamentDepths = {};
+    if (c.filament_depth_overrides && typeof c.filament_depth_overrides === "object" && !Array.isArray(c.filament_depth_overrides)) {
+      Object.keys(c.filament_depth_overrides).forEach(function (k) {
+        if (!/^\d+$/.test(String(k).trim())) return;
+        var slot = Number(k);
+        if (!Number.isInteger(slot) || slot <= 0) return;
+        var d = numOr(c.filament_depth_overrides[k], NaN);
+        if (!Number.isFinite(d)) return;
+        var sk = String(slot);
+        var clamped = clamp(d, 0, 100);
+        if (filamentBySlot[slot]) {
+          state.filamentDepths[sk] = clamped;
+        } else {
+          state.extraFilamentDepths[sk] = clamped;
+        }
+      });
+    }
 
     var parsedLegacy = parseLegacyOverridesText(typeof c.object_overrides === "string" ? c.object_overrides : "");
     state.overrides = parsedLegacy.overrides;
@@ -830,6 +1121,7 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
       el(id).disabled = ro;
     });
     refreshGlobalUI(false);
+    renderFilamentList();
     renderObjectList();
 
     var restore = el("restore");
@@ -844,10 +1136,17 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
       min_walls: state.global.min_walls,
       smooth_transition: !!state.global.smooth_transition,
       base_filament: state.global.base_filament,
+      filament_depth_overrides: serializeFilamentDepths(),
       object_overrides: state.extraLines.join("\n"),
       object_overrides_map: serializeOverridesMap()
     };
   }
+
+  el("fil-toggle").addEventListener("click", function () {
+    filPanelTouched = true;
+    var open = !el("fil-section").classList.contains("is-open");
+    setFilamentSectionOpen(open);
+  });
 
   el("r-depth").addEventListener("input", function () {
     var d = numOr(this.value, NaN);
@@ -905,7 +1204,7 @@ _CONFIG_UI_TEMPLATE = r"""<!DOCTYPE html>
     el("status").textContent = "";
   });
 
-  document.querySelectorAll(".qlink").forEach(function (btn) {
+  document.querySelectorAll(".qlink[data-depth]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       if (context.readOnly) return;
       state.global.depth_percent = clamp(numOr(btn.dataset.depth, 15), 0, 100);

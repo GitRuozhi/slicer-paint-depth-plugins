@@ -36,7 +36,7 @@ from .backend import (
     max_inscribed_radius,
     opening_polys,
 )
-from .config import normalize_min_walls
+from .config import get_effective_filament_depth, has_any_active_paint_depth, normalize_min_walls
 
 
 def _select_fallback_base_fid(obj: SlicerObjectInput, backend: GeometryBackend) -> int:
@@ -118,7 +118,7 @@ def run_paint_depth(
         return PaintDepthResult(total_layers=num_layers)
 
     depth_percent = float(cfg["depth_percent"])
-    if depth_percent >= 100.0:
+    if not has_any_active_paint_depth(cfg):
         return PaintDepthResult(total_layers=num_layers)
 
     if len(obj.active_fids) < 2:
@@ -145,6 +145,16 @@ def run_paint_depth(
     if not non_base_fids:
         return PaintDepthResult(total_layers=num_layers, base_fid=base_fid)
 
+    color_depth_pct: dict[int, float] = {
+        c: get_effective_filament_depth(cfg, c) for c in non_base_fids
+    }
+    cuttable_fids = [c for c in non_base_fids if color_depth_pct[c] < 100.0]
+    if not cuttable_fids:
+        return PaintDepthResult(total_layers=num_layers, base_fid=base_fid)
+
+    distinct_non_base_depths = {color_depth_pct[c] for c in non_base_fids}
+    is_uniform_depth = len(cuttable_fids) == len(non_base_fids) and len(distinct_non_base_depths) == 1
+
     mm_to_scaled = float(obj.mm_to_scaled)
     tol = max(1, int(round(K_PAINT_SEARCH_TOL_MM * mm_to_scaled)))
     rim_eps = max(1, int(round(K_PAINT_RIM_EPS_MM * mm_to_scaled)))
@@ -153,7 +163,11 @@ def run_paint_depth(
     seam_eps = max(1, int(round(K_PAINT_SEAM_EPS_MM * mm_to_scaled)))
     inset_bridge = max(1, int(round(K_PAINT_INSET_BRIDGE_MM * mm_to_scaled)))
 
-    depth_ratio = max(0.0, min(1.0, depth_percent * 0.01))
+    uniform_depth_ratio = (
+        max(0.0, min(1.0, color_depth_pct[cuttable_fids[0]] * 0.01))
+        if is_uniform_depth
+        else max(0.0, min(1.0, depth_percent * 0.01))
+    )
     min_walls = normalize_min_walls(int(cfg["min_walls"]))
     smooth_transition = bool(cfg["smooth_transition"])
 
@@ -259,8 +273,15 @@ def run_paint_depth(
     layer_min_core_r: list[int] = [0] * num_layers
     safe_inner: list[list[Any]] = [[] for _ in range(num_layers)]
     raw_core: list[list[Any]] = [[] for _ in range(num_layers)]
+    raw_core_by_color: dict[int, list[list[Any]]] = (
+        {} if is_uniform_depth else {c: [[] for _ in range(num_layers)] for c in cuttable_fids}
+    )
+    actual_raw_base: list[list[Any]] = [[] for _ in range(num_layers)]
     raw_body_in_safe: list[list[Any]] = [[] for _ in range(num_layers)]
     layer_max_depth: list[int] = [0] * num_layers
+    layer_max_depth_by_color: dict[int, list[int]] = (
+        {} if is_uniform_depth else {c: [0] * num_layers for c in cuttable_fids}
+    )
     layer_has_paint: list[bool] = [False] * num_layers
 
     for z in range(num_layers):
@@ -272,8 +293,16 @@ def run_paint_depth(
         layer_d_min[z] = d_min
         layer_min_core_r[z] = min_core_r
 
-        has_non_base = any(bool(side_color_polys[z].get(c)) for c in non_base_fids)
-        layer_has_paint[z] = has_non_base
+        has_any_non_base = any(bool(side_color_polys[z].get(c)) for c in non_base_fids)
+        active_cuttable_z = [c for c in cuttable_fids if side_color_polys[z].get(c)]
+        has_cuttable = bool(active_cuttable_z)
+        layer_has_paint[z] = has_any_non_base if is_uniform_depth else has_cuttable
+
+        needed_ratios_z: list[float] = (
+            [uniform_depth_ratio]
+            if is_uniform_depth
+            else sorted({max(0.0, min(1.0, color_depth_pct[c] * 0.01)) for c in active_cuttable_z})
+        )
 
         for idx, isl in enumerate(islands[z]):
             isl_safe = backend.offset([isl], -d_min) if d_min > 0 else [isl]
@@ -284,40 +313,76 @@ def run_paint_depth(
             has_surface_body = (not any_layer_exposes_base) or (
                 idx < len(island_has_body[z]) and island_has_body[z][idx]
             )
-            if not has_non_base or not has_surface_body:
+            if not layer_has_paint[z] or not has_surface_body:
                 continue
 
-            isl_core, r_max = compute_local_adaptive_core_for_island(
-                backend, isl, isl_safe, depth_ratio, d_min, tol
-            )
-            d_target = max(int(round(r_max * depth_ratio)), d_min)
-            if d_target > layer_max_depth[z]:
-                layer_max_depth[z] = d_target
-            if isl_core:
-                raw_core[z].extend(isl_core)
+            if is_uniform_depth:
+                isl_core, r_max = compute_local_adaptive_core_for_island(
+                    backend, isl, isl_safe, uniform_depth_ratio, d_min, tol
+                )
+                d_target = max(int(round(r_max * uniform_depth_ratio)), d_min)
+                if d_target > layer_max_depth[z]:
+                    layer_max_depth[z] = d_target
+                if isl_core:
+                    raw_core[z].extend(isl_core)
+            else:
+                ratio_cache: dict[float, tuple[list[Any], int]] = {}
+                for ratio in needed_ratios_z:
+                    ratio_cache[ratio] = compute_local_adaptive_core_for_island(
+                        backend, isl, isl_safe, ratio, d_min, tol
+                    )
+                for c in active_cuttable_z:
+                    ratio_c = max(0.0, min(1.0, color_depth_pct[c] * 0.01))
+                    isl_core_c, r_max_c = ratio_cache[ratio_c]
+                    d_target_c = max(int(round(r_max_c * ratio_c)), d_min)
+                    if d_target_c > layer_max_depth_by_color[c][z]:
+                        layer_max_depth_by_color[c][z] = d_target_c
+                    if d_target_c > layer_max_depth[z]:
+                        layer_max_depth[z] = d_target_c
+                    if isl_core_c:
+                        raw_core_by_color[c][z].extend(isl_core_c)
 
         if len(safe_inner[z]) > 1:
             safe_inner[z] = backend.union(safe_inner[z])
-        if len(raw_core[z]) > 1:
-            raw_core[z] = backend.union(raw_core[z])
-
-        if smooth_transition and safe_inner[z]:
-            if not has_non_base:
-                raw_body_in_safe[z] = list(safe_inner[z])
-            else:
-                body_z = list(color_polys[z].get(base_fid, []))
-                if raw_core[z]:
-                    body_z.extend(raw_core[z])
-                if body_z:
-                    raw_body_in_safe[z] = backend.intersect(backend.union(body_z), safe_inner[z])
+        if is_uniform_depth:
+            if len(raw_core[z]) > 1:
+                raw_core[z] = backend.union(raw_core[z])
+            if smooth_transition and safe_inner[z]:
+                if not has_any_non_base:
+                    raw_body_in_safe[z] = list(safe_inner[z])
+                else:
+                    body_z = list(color_polys[z].get(base_fid, []))
+                    if raw_core[z]:
+                        body_z.extend(raw_core[z])
+                    if body_z:
+                        raw_body_in_safe[z] = backend.intersect(backend.union(body_z), safe_inner[z])
+        else:
+            body_z = list(color_polys[z].get(base_fid, []))
+            for c in active_cuttable_z:
+                if len(raw_core_by_color[c][z]) > 1:
+                    raw_core_by_color[c][z] = backend.union(raw_core_by_color[c][z])
+                if raw_core_by_color[c][z]:
+                    reclaimed_c = backend.intersect(side_color_polys[z][c], raw_core_by_color[c][z])
+                    if reclaimed_c:
+                        body_z.extend(reclaimed_c)
+            if len(body_z) > 1:
+                body_z = backend.union(body_z)
+            actual_raw_base[z] = body_z
+            if smooth_transition and safe_inner[z]:
+                if not has_any_non_base:
+                    raw_body_in_safe[z] = list(safe_inner[z])
+                elif body_z:
+                    raw_body_in_safe[z] = backend.intersect(body_z, safe_inner[z])
 
     # Helper: same-color step shield.
     def same_color_step_shield(z0: int, z_next: int, single_color: int) -> list[Any]:
         if not layer_has_paint[z_next] or not safe_inner[z_next]:
             return []
-        c_list = [single_color] if single_color >= 1 else non_base_fids
+        c_list = [single_color] if single_color >= 1 else cuttable_fids
         shield: list[Any] = []
         for c in c_list:
+            if c not in cuttable_fids:
+                continue
             seg_next = side_color_polys[z_next].get(c)
             if not seg_next:
                 continue
@@ -327,12 +392,14 @@ def run_paint_depth(
             tb_z0_touch = backend.offset(tb_z0, touch_eps)
             if not backend.intersect(seg_next, tb_z0_touch):
                 continue
-            side_c_next = backend.diff(seg_next, raw_core[z_next]) if raw_core[z_next] else seg_next
+            core_next_c = raw_core[z_next] if is_uniform_depth else raw_core_by_color[c][z_next]
+            side_c_next = backend.diff(seg_next, core_next_c) if core_next_c else seg_next
             side_c_next = backend.intersect(side_c_next, safe_inner[z_next])
             if not side_c_next:
                 continue
-            if layer_max_depth[z_next] > 0:
-                base_reach = layer_max_depth[z_next]
+            max_depth_c = layer_max_depth[z_next] if is_uniform_depth else layer_max_depth_by_color[c][z_next]
+            if max_depth_c > 0:
+                base_reach = max_depth_c
             else:
                 base_reach = layer_d_min[z_next] + 2 * max_inscribed_radius(backend, side_c_next, 0, tol)
             reach = base_reach + touch_eps
@@ -438,27 +505,38 @@ def run_paint_depth(
         smoothed_extra = propagate_field(raw_body_in_safe, -1)
 
         # Phase 2B: Per-color independent smoothing when >= 2 non-base side colors exist inside safe_inner.
-        color_in_safe: dict[int, list[list[Any]]] = {c: [[] for _ in range(num_layers)] for c in non_base_fids}
+        color_in_safe: dict[int, list[list[Any]]] = {c: [[] for _ in range(num_layers)] for c in cuttable_fids}
         active_multi_colors: list[int] = []
+        active_any_colors: int = 0
         for c in non_base_fids:
             any_c = False
+            is_cut = c in cuttable_fids
             for z in range(num_layers):
-                if not layer_has_paint[z] or not safe_inner[z]:
+                if not safe_inner[z]:
                     continue
                 seg_c = side_color_polys[z].get(c)
                 if not seg_c:
                     continue
-                non_base = backend.diff(seg_c, raw_core[z]) if raw_core[z] else seg_c
-                if not non_base:
-                    continue
-                in_safe = backend.intersect(non_base, safe_inner[z])
-                if in_safe:
-                    color_in_safe[c][z] = in_safe
-                    any_c = True
+                if is_cut:
+                    if not layer_has_paint[z]:
+                        continue
+                    core_c = raw_core[z] if is_uniform_depth else raw_core_by_color[c][z]
+                    non_base = backend.diff(seg_c, core_c) if core_c else seg_c
+                    if not non_base:
+                        continue
+                    in_safe = backend.intersect(non_base, safe_inner[z])
+                    if in_safe:
+                        color_in_safe[c][z] = in_safe
+                        any_c = True
+                else:
+                    if backend.intersect(seg_c, safe_inner[z]):
+                        any_c = True
             if any_c:
-                active_multi_colors.append(c)
+                active_any_colors += 1
+                if is_cut:
+                    active_multi_colors.append(c)
 
-        if len(active_multi_colors) >= 2:
+        if active_any_colors >= 2 and active_multi_colors:
             for c in active_multi_colors:
                 non_color_in_safe = [
                     (
@@ -480,13 +558,19 @@ def run_paint_depth(
         if not layer_has_paint[z] or not safe_inner[z]:
             continue
 
-        cut_mask = list(raw_core[z])
-        if smoothed_extra[z]:
-            cut_mask.extend(smoothed_extra[z])
+        if is_uniform_depth:
+            cut_mask = list(raw_core[z])
+            if smoothed_extra[z]:
+                cut_mask.extend(smoothed_extra[z])
 
-        total_base = list(color_polys[z].get(base_fid, []))
-        if cut_mask:
-            total_base.extend(cut_mask)
+            total_base = list(color_polys[z].get(base_fid, []))
+            if cut_mask:
+                total_base.extend(cut_mask)
+        else:
+            total_base = list(actual_raw_base[z])
+            if smoothed_extra[z]:
+                total_base.extend(smoothed_extra[z])
+
         if not total_base:
             continue
         total_base = opening_polys(backend, backend.union(total_base), layer_min_core_r[z])
@@ -495,7 +579,7 @@ def run_paint_depth(
         global_cut_mask = backend.intersect(total_base, safe_inner[z])
 
         added_to_base: list[Any] = []
-        for c in non_base_fids:
+        for c in cuttable_fids:
             seg_c = color_polys[z].get(c)
             if not seg_c:
                 continue
@@ -543,7 +627,7 @@ def run_paint_depth(
             )
 
         bevel_additions: list[dict[int, list[Any]]] = [{} for _ in range(num_layers)]
-        for c in non_base_fids:
+        for c in cuttable_fids:
             tb_c = tb[c]
             if not any(tb_c):
                 continue
@@ -776,9 +860,15 @@ def run_paint_depth(
                 color_polys[z][base_fid] = backend.diff(color_polys[z][base_fid], backend.union(claimed))
 
     touched = sum(1 for flag in layers_modified if flag)
+    ov_str = ""
+    if not is_uniform_depth or any(
+        color_depth_pct[c] != depth_percent for c in non_base_fids
+    ):
+        parts = ", ".join(f"#{c}={color_depth_pct[c]:g}%" for c in non_base_fids)
+        ov_str = f", per_filament=[{parts}]"
     msg = (
         f"Paint Depth applied to '{obj.name}': {touched}/{num_layers} layers "
-        f"(depth={depth_percent:g}%, min_walls={min_walls}, smooth={smooth_transition}, base={base_fid})"
+        f"(depth={depth_percent:g}%, min_walls={min_walls}, smooth={smooth_transition}, base={base_fid}{ov_str})"
     )
     return PaintDepthResult(
         applied=touched > 0,

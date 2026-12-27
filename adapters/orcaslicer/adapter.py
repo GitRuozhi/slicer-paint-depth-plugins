@@ -22,6 +22,7 @@ from paint_depth_core.backend import (
 )
 from paint_depth_core.config import (
     DEFAULTS,
+    has_any_active_paint_depth,
     parse_bool,
     parse_config,
     parse_first_float,
@@ -222,7 +223,7 @@ def apply_orca_paint_depth(ctx: Any, cfg: dict[str, Any]) -> str:
     if parse_bool(obj.config_value("interlocking_beam"), False):
         return ""
 
-    if float(cfg["depth_percent"]) >= 100.0:
+    if not has_any_active_paint_depth(cfg):
         return ""
 
     model_obj = obj.model_object()
