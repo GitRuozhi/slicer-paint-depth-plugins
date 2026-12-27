@@ -372,6 +372,13 @@ ul.link-list li {
   <li><b>两级继承覆写：</b>槽位表每行可切换 <code>跟随全局</code> 或独立设值；对象表打开「按耗材」后展开子行，可选择 <code>跟随前表</code> 或对当前对象的单个槽位精准覆写。</li>
 </ul>
 
+<h3>8.5 多色斜边微缝焊合与单区直写</h3>
+<p>切片器内置的 Voronoi 多色分割按斜角切分相邻涂色区域时，整数坐标量化会在共享斜边上留下约 <code>0.001&ndash;0.002 mm</code> 的微米级间隙。原生 C++ 管线在涂色深度之后还会执行 <code>merge_segmented_layers</code> 的 <code>offset2_ex(union_ex(region), +SCALED_EPSILON, -SCALED_EPSILON)</code> 自动焊缝；而插件运行在 <code>posSlice</code> 之后，若仅用精确 <code>union_ex</code> 将相邻涂色的回收区域合并回基色，微缝会残留在基色内部，导致切片器沿缝两侧绕出向内伸出的多余双墙。</p>
+<ul>
+  <li><b>安全闭运算焊缝（<code>_weld_micro_seams</code>）：</b>在 Phase 1 合并 <code>actual_raw_base</code> 与 Phase 3 写回基色时，对合并后的基色区域执行 <code>0.02 mm</code>（<code>2 &times; SCALED_EPSILON</code>）形态学闭运算，再严格裁剪回 <code>islands[z]</code> 并扣除当层全部保留的涂色区域；既能彻底焊合斜边微米级裂缝，又绝不越出外轮廓或侵占任何涂色。</li>
+  <li><b>单区域直接写回：</b>当某耗材在当层仅对应 1 个 <code>LayerRegion</code> 时，直接写入目标多边形 <code>target_fid</code>，跳过多余的 <code>intersect + diff + union</code> 拆分再合并往返，避免在旧边界重新引入 1 单位微缝。</li>
+</ul>
+
 <h2>9. 算法演进</h2>
 <table>
   <thead>

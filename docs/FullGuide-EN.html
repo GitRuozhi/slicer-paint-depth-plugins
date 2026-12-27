@@ -372,6 +372,13 @@ ul.link-list li {
   <li><b>Two-level inheritance:</b> Each filament slot row toggles between <code>Follow global</code> and custom values; enabling <b>By slot</b> on any object row reveals per-slot sub-rows with <code>Follow table</code> or object-specific overrides.</li>
 </ul>
 
+<h3>8.5 Voronoi Micro-Seam Welding &amp; Direct Write-Back</h3>
+<p>When built-in Voronoi multi-material segmentation splits adjacent painted regions along a diagonal ray, integer coordinate quantization can leave a ~<code>0.001&ndash;0.002 mm</code> micro-gap along the shared edge. The native C++ pipeline runs <code>merge_segmented_layers</code> afterward with <code>offset2_ex(union_ex(region), +SCALED_EPSILON, -SCALED_EPSILON)</code> to weld such cracks automatically, whereas a <code>posSlice</code> plugin runs after that merge: combining reclaimed adjacent wedges with exact <code>union_ex</code> alone can leave a hairline internal slit that makes perimeter generation trace spurious inward double walls.</p>
+<ul>
+  <li><b>Clipped morphological seam welding (<code>_weld_micro_seams</code>):</b> When assembling <code>actual_raw_base</code> in Phase 1 and writing back reclaimed base regions in Phase 3, the plugin applies a <code>0.02 mm</code> (<code>2 &times; SCALED_EPSILON</code>) morphological closing strictly clipped inside <code>islands[z]</code> with all kept painted regions subtracted &mdash; welding sub-tolerance Voronoi slits while never altering outer contours, real holes, or remaining paint.</li>
+  <li><b>Direct single-region write-back:</b> When a filament owns a single <code>LayerRegion</code> on a layer, the adapter writes <code>target_fid</code> directly instead of performing an <code>intersect + diff + union</code> round-trip that could re-open a 1-unit seam along the old boundary.</li>
+</ul>
+
 <h2>9. Algorithm Evolution</h2>
 <table>
   <thead>
