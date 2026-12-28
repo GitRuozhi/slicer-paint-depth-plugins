@@ -6,9 +6,22 @@
 
 Slicer-agnostic plugin bringing **Multi-Color Paint Depth (`v1.3.0`)** to FFF slicers without custom builds: shared core (`core/`) + thin host adapters (`adapters/`) + zero-dependency single-file bundler (`tools/build_dist.py`).
 
+📖 **Full Technical Guide（完整技术原理与实测对比）**：[English](https://gitruozhi.github.io/slicer-paint-depth-plugins/FullGuide-EN.html) · [中文](https://gitruozhi.github.io/slicer-paint-depth-plugins/FullGuide-ZH.html)
+
 面向多款切片软件的「涂色深度」插件仓库。项目分两条线推进：
 - **三端原生 PR 版（`v1.1`）**：向 OrcaSlicer / Bambu Studio / PrusaSlicer 3.0 提交官方源码 PR，聚焦核心 4 参数以利早日合入。
 - **OrcaSlicer 插件版（`v1.3.0`，功能领先）**：免替换官方客户端、独立迭代，在完整对齐 `v1.1` 算法的基础上，先在插件中提供**按耗材槽位区分深度与最小墙数**（含单对象子行覆写）。
+
+---
+
+## Direct Downloads · 一键下载
+
+| Slicer / 软件名 | Software / 软件 | Test Models / 模型 |
+| :--- | :--- | :--- |
+| Bambu Studio Portable (Windows x64) | [Download Software](https://github.com/GitRuozhi/BambuStudio/releases/latest/download/BambuStudio-Windows-x64-PaintDepth.zip) | [Download Models](https://github.com/GitRuozhi/BambuStudio/releases/latest/download/PaintDepth-TestModels-BambuStudio.zip) |
+| OrcaSlicer Portable (Windows x64) | [Download Software](https://github.com/GitRuozhi/OrcaSlicer/releases/latest/download/OrcaSlicer-Windows-x64-PaintDepth.zip) | [Download Models](https://github.com/GitRuozhi/OrcaSlicer/releases/latest/download/PaintDepth-TestModels-OrcaSlicer.zip) |
+| PrusaSlicer 3.0 Portable (Windows x64) | [Download Software](https://github.com/GitRuozhi/PrusaSlicer/releases/latest/download/PrusaSlicer-Windows-x64-PaintDepth.zip) | [Download Models](https://github.com/GitRuozhi/PrusaSlicer/releases/latest/download/PaintDepth-TestModels-PrusaSlicer.zip) |
+| OrcaSlicer Official Plugin | [Download Software](https://github.com/GitRuozhi/slicer-paint-depth-plugins/releases/latest/download/paint_depth.py) | [Download Models](https://github.com/GitRuozhi/OrcaSlicer/releases/latest/download/PaintDepth-TestModels-OrcaSlicer.zip) |
 
 ---
 
@@ -60,3 +73,25 @@ python -m unittest discover -s tests -p "test_core_unit.py" -v
 python tools/build_dist.py
 python tests/test_orcaslicer_e2e.py --check-symbols
 ```
+
+---
+
+## Links · 相关链接
+
+- [GitHub Download Bambu Studio Test Build](https://github.com/GitRuozhi/BambuStudio/releases/latest)
+- [GitHub Download OrcaSlicer Test Build](https://github.com/GitRuozhi/OrcaSlicer/releases/latest)
+- [GitHub Download PrusaSlicer Test Build](https://github.com/GitRuozhi/PrusaSlicer/releases/latest)
+- [Open OrcaSlicer Official Plugin Hub to Install Plugin](https://cloud.orcaslicer.com/app/plugins/plugin-hub/45c9ecf6-f3eb-41fb-9952-67cb531247f6)
+- [Baidu Netdisk - Full Tech Guide + Test Builds + Plugin - nygg](https://pan.baidu.com/s/16jGcou1FPMfTgefv2o-CQw?pwd=nygg)
+- [Quark Netdisk - Full Tech Guide + Test Builds + Plugin - 36M5](https://pan.quark.cn/s/f0d5da9f2ce6?pwd=36M5)
+- [Google Drive - Full Tech Guide + Test Builds + Plugin](https://drive.google.com/drive/folders/1k517fMmH_MpuBgY43pe7rr5drbTtdQOO?usp=sharing)
+- [GitHub Upstream Feature Request Bambu Studio Issue #13866](https://github.com/bambulab/BambuStudio/issues/13866)
+- [GitHub Upstream Pull Request Bambu Studio PR #13867](https://github.com/bambulab/BambuStudio/pull/13867)
+- [GitHub Upstream Feature Request OrcaSlicer Issue #18649](https://github.com/OrcaSlicer/OrcaSlicer/issues/18649)
+- [GitHub Upstream Pull Request OrcaSlicer PR #18651](https://github.com/OrcaSlicer/OrcaSlicer/pull/18651)
+- [GitHub Upstream Discussion PrusaSlicer Discussion #16579](https://github.com/prusa3d/PrusaSlicer/discussions/16579)
+- [GitHub Upstream Pull Request PrusaSlicer PR #16580](https://github.com/prusa3d/PrusaSlicer/pull/16580)
+- [GitHub Open-Source Repo Orca Plugin](https://github.com/GitRuozhi/slicer-paint-depth-plugins)
+- [GitHub Full Tech Guide Chinese](https://gitruozhi.github.io/slicer-paint-depth-plugins/FullGuide-ZH.html)
+- [GitHub Full Tech Guide English](https://gitruozhi.github.io/slicer-paint-depth-plugins/FullGuide-EN.html)
+- [Bilibili Article cv54543508](https://www.bilibili.com/opus/1285420365286211590)
